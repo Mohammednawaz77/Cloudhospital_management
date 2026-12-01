@@ -254,6 +254,204 @@ async function main() {
     });
   }
 
+  console.log('Seeding doctors, wards/beds, lab catalog, and pharmacy stock...');
+
+  const genMedDept = await prisma.department.findUniqueOrThrow({ where: { code: 'GEN_MED' } });
+  const pedDept = await prisma.department.findUniqueOrThrow({ where: { code: 'PEDIATRICS' } });
+  const docUser1 = await prisma.user.findUniqueOrThrow({ where: { username: 'doctor01' } });
+  const docUser2 = await prisma.user.findUniqueOrThrow({ where: { username: 'doctor02' } });
+  const adminUser = await prisma.user.findUniqueOrThrow({ where: { username: 'admin01' } });
+
+  const staff1 = await prisma.staff.upsert({
+    where: { employeeCode: 'EMP-DOC-01' },
+    update: {},
+    create: {
+      employeeCode: 'EMP-DOC-01',
+      userId: docUser1.id,
+      departmentId: genMedDept.id,
+      firstName: 'Ananya',
+      lastName: 'Rao',
+      jobTitle: 'Senior Consultant Physician',
+      phone: '+91-98450-11001',
+      email: 'doctor01@cloudhospital.local',
+    },
+  });
+
+  await prisma.doctor.upsert({
+    where: { registrationNumber: 'KMC-2018-44102' },
+    update: {},
+    create: {
+      staffId: staff1.id,
+      departmentId: genMedDept.id,
+      registrationNumber: 'KMC-2018-44102',
+      specialization: 'General Medicine',
+      qualification: 'MBBS, MD (Internal Medicine)',
+      consultationFee: 500,
+    },
+  });
+
+  const staff2 = await prisma.staff.upsert({
+    where: { employeeCode: 'EMP-DOC-02' },
+    update: {},
+    create: {
+      employeeCode: 'EMP-DOC-02',
+      userId: docUser2.id,
+      departmentId: pedDept.id,
+      firstName: 'Vikram',
+      lastName: 'Patel',
+      jobTitle: 'Consultant Pediatrician',
+      phone: '+91-98450-11002',
+      email: 'doctor02@cloudhospital.local',
+    },
+  });
+
+  await prisma.doctor.upsert({
+    where: { registrationNumber: 'KMC-2019-55821' },
+    update: {},
+    create: {
+      staffId: staff2.id,
+      departmentId: pedDept.id,
+      registrationNumber: 'KMC-2019-55821',
+      specialization: 'Pediatrics',
+      qualification: 'MBBS, MD (Pediatrics)',
+      consultationFee: 600,
+    },
+  });
+
+  const wardsData = [
+    { code: 'WARD-GEN', name: 'General Ward A', wardType: 'GENERAL', dailyRate: 1200, beds: ['A-101', 'A-102', 'A-103', 'A-104'] },
+    { code: 'WARD-PVT', name: 'Private Ward B', wardType: 'PRIVATE', dailyRate: 3000, beds: ['B-201', 'B-202', 'B-203', 'B-204'] },
+    { code: 'WARD-ICU', name: 'Intensive Care Unit', wardType: 'ICU', dailyRate: 6500, beds: ['ICU-1', 'ICU-2'] },
+  ];
+
+  for (const w of wardsData) {
+    const ward = await prisma.ward.upsert({
+      where: { code: w.code },
+      update: {},
+      create: { code: w.code, name: w.name, wardType: w.wardType, dailyRate: w.dailyRate },
+    });
+    for (const bedNum of w.beds) {
+      await prisma.bed.upsert({
+        where: { wardId_bedNumber: { wardId: ward.id, bedNumber: bedNum } },
+        update: {},
+        create: { wardId: ward.id, bedNumber: bedNum, status: 'AVAILABLE' },
+      });
+    }
+  }
+
+  const hemaCat = await prisma.labCategory.upsert({
+    where: { code: 'HEMA' },
+    update: {},
+    create: { code: 'HEMA', name: 'Hematology' },
+  });
+  const bioCat = await prisma.labCategory.upsert({
+    where: { code: 'BIOCHEM' },
+    update: {},
+    create: { code: 'BIOCHEM', name: 'Biochemistry' },
+  });
+
+  const existingCbc = await prisma.labTest.findUnique({ where: { code: 'CBC' } });
+  if (!existingCbc) {
+    await prisma.labTest.create({
+      data: {
+        categoryId: hemaCat.id,
+        code: 'CBC',
+        name: 'Complete Blood Count',
+        sampleType: 'EDTA Blood',
+        price: 450,
+        parameters: {
+          create: [
+            { name: 'Hemoglobin', unit: 'g/dL', referenceRange: '12.0 - 16.5', normalMin: 12.0, normalMax: 16.5, displayOrder: 1 },
+            { name: 'WBC Count', unit: 'cells/uL', referenceRange: '4000 - 11000', normalMin: 4000, normalMax: 11000, displayOrder: 2 },
+            { name: 'Platelets', unit: 'lakhs/uL', referenceRange: '1.5 - 4.5', normalMin: 1.5, normalMax: 4.5, displayOrder: 3 },
+          ],
+        },
+      },
+    });
+  }
+
+  const existingFbg = await prisma.labTest.findUnique({ where: { code: 'FBG' } });
+  if (!existingFbg) {
+    await prisma.labTest.create({
+      data: {
+        categoryId: bioCat.id,
+        code: 'FBG',
+        name: 'Fasting Blood Glucose',
+        sampleType: 'Fluoride Plasma',
+        price: 180,
+        parameters: {
+          create: [
+            { name: 'Glucose (Fasting)', unit: 'mg/dL', referenceRange: '70 - 100', normalMin: 70, normalMax: 100, displayOrder: 1 },
+          ],
+        },
+      },
+    });
+  }
+
+  const supplier = await prisma.supplier.upsert({
+    where: { code: 'SUP-MED01' },
+    update: {},
+    create: {
+      code: 'SUP-MED01',
+      name: 'MedSupply India Pvt Ltd',
+      contactPerson: 'Rajesh Khanna',
+      phone: '+91-80-2222-3344',
+      gstNumber: '29AABCM1234F1Z5',
+    },
+  });
+
+  const medsSeed = [
+    { code: 'MED-PARA500', brandName: 'Dolo 500', genericName: 'Paracetamol', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: 5, batch: 'BCH-2601', qty: 200, buy: 1.5, sell: 2.5 },
+    { code: 'MED-AMOX500', brandName: 'Moxikind 500', genericName: 'Amoxicillin', category: 'Antibiotic', dosageForm: 'Capsule', strength: '500mg', taxPercent: 12, batch: 'BCH-2602', qty: 150, buy: 5.0, sell: 8.5 },
+    { code: 'MED-CET10', brandName: 'Cetzine 10', genericName: 'Cetirizine', category: 'Antihistamine', dosageForm: 'Tablet', strength: '10mg', taxPercent: 5, batch: 'BCH-2603', qty: 120, buy: 1.0, sell: 2.0 },
+  ];
+
+  for (const ms of medsSeed) {
+    const med = await prisma.medicine.upsert({
+      where: { code: ms.code },
+      update: {},
+      create: {
+        code: ms.code,
+        brandName: ms.brandName,
+        genericName: ms.genericName,
+        category: ms.category,
+        dosageForm: ms.dosageForm,
+        strength: ms.strength,
+        taxPercent: ms.taxPercent,
+        reorderLevel: 20,
+      },
+    });
+
+    const existingBatch = await prisma.medicineBatch.findUnique({
+      where: { medicineId_batchNumber: { medicineId: med.id, batchNumber: ms.batch } },
+    });
+    if (!existingBatch) {
+      const batch = await prisma.medicineBatch.create({
+        data: {
+          medicineId: med.id,
+          batchNumber: ms.batch,
+          expiryDate: new Date('2027-12-31'),
+          purchasePrice: ms.buy,
+          sellingPrice: ms.sell,
+          quantityOnHand: ms.qty,
+        },
+      });
+      await prisma.stockMovement.create({
+        data: {
+          medicineId: med.id,
+          batchId: batch.id,
+          movementType: 'PURCHASE',
+          quantityDelta: ms.qty,
+          balanceAfter: ms.qty,
+          referenceType: 'SEED_OPENING',
+          referenceId: supplier.id,
+          performedById: adminUser.id,
+          notes: 'Initial opening stock',
+        },
+      });
+    }
+  }
+
   console.log('Seed completed successfully.');
 }
 

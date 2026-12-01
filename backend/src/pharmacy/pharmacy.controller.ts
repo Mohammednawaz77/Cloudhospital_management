@@ -1,0 +1,74 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Request, Response } from 'express';
+import { z } from 'zod';
+import { PharmacyService } from './pharmacy.service';
+import { SessionAuthGuard } from '../common/guards/session-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+
+const createMedSchema = z.object({
+  code: z.string().min(2).max(30),
+  genericName: z.string().min(2).max(150),
+  brandName: z.string().min(2).max(150),
+  category: z.string().min(2).max(80),
+  manufacturer: z.string().optional(),
+  strength: z.string().optional(),
+  dosageForm: z.string().min(2).max(60),
+  reorderLevel: z.coerce.number().int().min(0).optional(),
+  taxPercent: z.coerce.number().min(0).max(100).optional(),
+});
+
+const createSaleSchema = z.object({
+  patientId: z.string().uuid().optional(),
+  customerName: z.string().optional(),
+  discount: z.coerce.number().min(0).optional(),
+  items: z.array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1) })).min(1),
+});
+
+@Controller('pharmacy')
+@UseGuards(SessionAuthGuard, PermissionsGuard)
+export class PharmacyController {
+  constructor(private readonly pharmacyService: PharmacyService) {}
+
+  @Get('medicines')
+  @RequirePermissions('pharmacy:read')
+  async listMedicines(@Query('search') search?: string) {
+    return this.pharmacyService.listMedicines(search);
+  }
+
+  @Post('medicines')
+  @RequirePermissions('pharmacy:sell')
+  async createMedicine(
+    @Body(new ZodValidationPipe(createMedSchema)) body: z.infer<typeof createMedSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.pharmacyService.createMedicine(body, actor.id);
+  }
+
+  @Get('sales')
+  @RequirePermissions('pharmacy:read')
+  async listSales() {
+    return this.pharmacyService.listSales();
+  }
+
+  @Post('sales')
+  @RequirePermissions('pharmacy:sell')
+  async createSale(
+    @Body(new ZodValidationPipe(createSaleSchema)) body: z.infer<typeof createSaleSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.pharmacyService.createSale(body, actor.id, req.ip);
+  }
+
+  @Get('sales/:id/invoice.pdf')
+  @RequirePermissions('pharmacy:read')
+  async downloadInvoice(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.pharmacyService.getSaleInvoicePdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }
+}

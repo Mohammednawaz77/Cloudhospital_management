@@ -1,0 +1,127 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Request, Response } from 'express';
+import { z } from 'zod';
+import { BillingService } from './billing.service';
+import { SessionAuthGuard } from '../common/guards/session-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+
+const createInvoiceSchema = z.object({
+  patientId: z.string().uuid(),
+  encounterId: z.string().uuid().optional(),
+  invoiceType: z.enum(['OPD', 'IPD', 'LAB', 'PHARMACY']),
+  discount: z.coerce.number().min(0).optional(),
+  taxPercent: z.coerce.number().min(0).max(100).optional(),
+  items: z.array(
+    z.object({
+      description: z.string().min(1),
+      itemType: z.string().min(1),
+      quantity: z.coerce.number().int().min(1),
+      unitPrice: z.coerce.number().min(0),
+    }),
+  ).min(1),
+});
+
+const paymentSchema = z.object({
+  invoiceId: z.string().uuid(),
+  paymentMethodId: z.string().uuid(),
+  amount: z.coerce.number().positive(),
+  referenceNo: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+const refundSchema = z.object({
+  invoiceId: z.string().uuid(),
+  amount: z.coerce.number().positive(),
+  reason: z.string().min(2),
+});
+
+const expenseSchema = z.object({
+  category: z.string().min(2),
+  description: z.string().min(2),
+  amount: z.coerce.number().positive(),
+  incurredAt: z.string(),
+});
+
+@Controller('billing')
+@UseGuards(SessionAuthGuard, PermissionsGuard)
+export class BillingController {
+  constructor(private readonly billingService: BillingService) {}
+
+  @Get('payment-methods')
+  @RequirePermissions('billing:read')
+  async listPaymentMethods() {
+    return this.billingService.listPaymentMethods();
+  }
+
+  @Get('invoices')
+  @RequirePermissions('billing:read')
+  async listInvoices(@Query('status') status?: string) {
+    return this.billingService.listInvoices(status);
+  }
+
+  @Post('invoices')
+  @RequirePermissions('billing:write')
+  async createInvoice(
+    @Body(new ZodValidationPipe(createInvoiceSchema)) body: z.infer<typeof createInvoiceSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.billingService.createInvoice(body, actor.id, req.ip);
+  }
+
+  @Post('payments')
+  @RequirePermissions('billing:write')
+  async recordPayment(
+    @Body(new ZodValidationPipe(paymentSchema)) body: z.infer<typeof paymentSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.billingService.recordPayment(body, actor.id, req.ip);
+  }
+
+  @Post('refunds')
+  @RequirePermissions('billing:refund')
+  async recordRefund(
+    @Body(new ZodValidationPipe(refundSchema)) body: z.infer<typeof refundSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.billingService.recordRefund(body, actor.id, req.ip);
+  }
+
+  @Get('expenses')
+  @RequirePermissions('accounts:manage')
+  async listExpenses() {
+    return this.billingService.listExpenses();
+  }
+
+  @Post('expenses')
+  @RequirePermissions('accounts:manage')
+  async createExpense(
+    @Body(new ZodValidationPipe(expenseSchema)) body: z.infer<typeof expenseSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.billingService.createExpense(body, actor.id);
+  }
+
+  @Get('invoices/:id/pdf')
+  @RequirePermissions('billing:read')
+  async downloadInvoicePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.billingService.getInvoicePdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }
+
+  @Get('payments/:id/receipt.pdf')
+  @RequirePermissions('billing:read')
+  async downloadReceiptPdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.billingService.getReceiptPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }
+}

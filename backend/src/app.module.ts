@@ -4,10 +4,21 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuditModule } from './audit/audit.module';
+import { PdfModule } from './common/pdf/pdf.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { SettingsModule } from './settings/settings.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { PatientsModule } from './patients/patients.module';
+import { StaffModule } from './staff/staff.module';
+import { AppointmentsModule } from './appointments/appointments.module';
+import { OpdModule } from './opd/opd.module';
+import { IpdModule } from './ipd/ipd.module';
+import { LaboratoryModule } from './laboratory/laboratory.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { PharmacyModule } from './pharmacy/pharmacy.module';
+import { BillingModule } from './billing/billing.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -18,15 +29,26 @@ import { DashboardModule } from './dashboard/dashboard.module';
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
-        limit: 120,
+        limit: 200,
       },
     ]),
     PrismaModule,
     AuditModule,
+    PdfModule,
     AuthModule,
     UsersModule,
     SettingsModule,
     DashboardModule,
+    PatientsModule,
+    StaffModule,
+    AppointmentsModule,
+    OpdModule,
+    IpdModule,
+    LaboratoryModule,
+    InventoryModule,
+    PharmacyModule,
+    BillingModule,
+    ReportsModule,
   ],
   providers: [
     {

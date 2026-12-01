@@ -4,10 +4,23 @@ import { AuthProvider, useAuth } from './hooks/useAuth';
 import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { PatientsPage } from './pages/PatientsPage';
+import { AppointmentsPage } from './pages/AppointmentsPage';
+import { ReceptionPage } from './pages/ReceptionPage';
+import { OpdPage } from './pages/OpdPage';
+import { DoctorsPage } from './pages/DoctorsPage';
+import { IpdPage } from './pages/IpdPage';
+import { LaboratoryPage } from './pages/LaboratoryPage';
+import { PharmacyPage } from './pages/PharmacyPage';
+import { InventoryPage } from './pages/InventoryPage';
+import { SuppliersPage } from './pages/SuppliersPage';
+import { BillingPage } from './pages/BillingPage';
+import { AccountsPage } from './pages/AccountsPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { StaffPage } from './pages/StaffPage';
 import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
-import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -39,20 +52,20 @@ export function App() {
             }
           >
             <Route index element={<DashboardPage />} />
-            <Route path="patients" element={<ModulePlaceholderPage title="Patient Management" phase="Phase 2" description="Patient registration, unique ID generation, duplicate prevention, and clinical history." />} />
-            <Route path="appointments" element={<ModulePlaceholderPage title="Appointments" phase="Phase 3" description="Appointment booking, rescheduling, cancellation, and daily schedules." />} />
-            <Route path="reception" element={<ModulePlaceholderPage title="Reception & Queue" phase="Phase 3" description="Patient check-in, OPD registration, queue management, and receipts." />} />
-            <Route path="opd" element={<ModulePlaceholderPage title="OPD Consultations" phase="Phase 3" description="Clinical observations, diagnoses, prescriptions, and lab test requests." />} />
-            <Route path="doctors" element={<ModulePlaceholderPage title="Doctors" phase="Phase 3" description="Doctor profiles, specializations, schedules, and consultation fees." />} />
-            <Route path="ipd" element={<ModulePlaceholderPage title="IPD & Wards" phase="Phase 6" description="Admissions, ward/bed allocation, rounds, nursing notes, and discharge summaries." />} />
-            <Route path="laboratory" element={<ModulePlaceholderPage title="Laboratory Management" phase="Phase 4" description="Test catalog, lab orders, sample tracking, result entry, verification, and PDF reports." />} />
-            <Route path="pharmacy" element={<ModulePlaceholderPage title="Pharmacy" phase="Phase 5" description="Medicine catalog, prescription dispensing, walk-in sales, returns, and invoices." />} />
-            <Route path="inventory" element={<ModulePlaceholderPage title="Inventory & Stock Ledger" phase="Phase 5" description="Batch tracking, FEFO dispensing, expiry alerts, and transaction-based stock ledger." />} />
-            <Route path="suppliers" element={<ModulePlaceholderPage title="Suppliers & Purchases" phase="Phase 5" description="Supplier directory, purchase orders, goods received, and supplier balances." />} />
-            <Route path="billing" element={<ModulePlaceholderPage title="Billing" phase="Phase 7" description="Central OPD/IPD/Lab/Pharmacy billing, partial payments, and PDF receipts." />} />
-            <Route path="accounts" element={<ModulePlaceholderPage title="Accounts & Expenses" phase="Phase 7" description="Daily collections, refunds, expenses, and financial reconciliation." />} />
-            <Route path="reports" element={<ModulePlaceholderPage title="Reports & Analytics" phase="Phase 7" description="Operational and financial reports with CSV, Excel, and PDF exports." />} />
-            <Route path="staff" element={<ModulePlaceholderPage title="Staff Management" phase="Phase 3" description="Employee directory, department assignments, and employment status." />} />
+            <Route path="patients" element={<PatientsPage />} />
+            <Route path="appointments" element={<AppointmentsPage />} />
+            <Route path="reception" element={<ReceptionPage />} />
+            <Route path="opd" element={<OpdPage />} />
+            <Route path="doctors" element={<DoctorsPage />} />
+            <Route path="ipd" element={<IpdPage />} />
+            <Route path="laboratory" element={<LaboratoryPage />} />
+            <Route path="pharmacy" element={<PharmacyPage />} />
+            <Route path="inventory" element={<InventoryPage />} />
+            <Route path="suppliers" element={<SuppliersPage />} />
+            <Route path="billing" element={<BillingPage />} />
+            <Route path="accounts" element={<AccountsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="staff" element={<StaffPage />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="audit-logs" element={<AuditLogsPage />} />
             <Route path="settings" element={<SettingsPage />} />
