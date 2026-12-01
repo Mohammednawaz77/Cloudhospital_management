@@ -1,5 +1,5 @@
-import 'dotenv/config';
-import * as argon2 from 'argon2';
+import '../backend/node_modules/dotenv/config';
+import * as argon2 from '../backend/node_modules/argon2';
 import { PrismaClient } from '../backend/node_modules/.prisma/client';
 
 const prisma = new PrismaClient();
