@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.vite/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Prisma & Database
+database/migrations/*.sql.bak
+deployment/backups/*.sql
+deployment/backups/*.dump
+deployment/backups/*.tar.gz
+
+# Uploads & generated PDFs (runtime)
+backend/uploads/
+backend/tmp/

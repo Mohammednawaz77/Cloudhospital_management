@@ -1,0 +1,81 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { Request } from 'express';
+import { z } from 'zod';
+import { UsersService } from './users.service';
+import { SessionAuthGuard } from '../common/guards/session-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+
+const createUserSchema = z.object({
+  username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/),
+  fullName: z.string().min(2).max(120),
+  email: z.string().email().optional().or(z.literal('')),
+  phone: z.string().max(30).optional(),
+  password: z.string().min(8).max(128),
+  roleCode: z.string().min(2).max(50),
+});
+
+const updateStatusSchema = z.object({
+  isActive: z.boolean(),
+});
+
+@Controller('users')
+@UseGuards(SessionAuthGuard, PermissionsGuard)
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Get()
+  @RequirePermissions('users:manage')
+  async listUsers() {
+    return this.usersService.listUsers();
+  }
+
+  @Get('roles')
+  @RequirePermissions('users:manage')
+  async listRoles() {
+    return this.usersService.listRoles();
+  }
+
+  @Post()
+  @RequirePermissions('users:manage')
+  async createUser(
+    @Body(new ZodValidationPipe(createUserSchema))
+    body: z.infer<typeof createUserSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.createUser(body, actor.id, req.ip);
+  }
+
+  @Patch(':id/status')
+  @RequirePermissions('users:manage')
+  async updateStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateStatusSchema))
+    body: z.infer<typeof updateStatusSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.updateUserStatus(
+      id,
+      body.isActive,
+      actor.id,
+      req.ip,
+    );
+  }
+}

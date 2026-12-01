@@ -1,0 +1,43 @@
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import { Request, Response } from 'express';
+
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly logger = new Logger(AllExceptionsFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse<Response>();
+    const request = ctx.getRequest<Request>();
+
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let body: Record<string, unknown> = {
+      statusCode: status,
+      message: 'An unexpected internal error occurred',
+      timestamp: new Date().toISOString(),
+      path: request.url,
+    };
+
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const res = exception.getResponse();
+      if (typeof res === 'string') {
+        body = { ...body, statusCode: status, message: res };
+      } else if (typeof res === 'object' && res !== null) {
+        body = { ...body, statusCode: status, ...(res as Record<string, unknown>) };
+      }
+    } else {
+      const errMessage = exception instanceof Error ? exception.message : 'Unknown error';
+      this.logger.error(`Unhandled error on ${request.method} ${request.url}: ${errMessage}`);
+    }
+
+    response.status(status).json(body);
+  }
+}

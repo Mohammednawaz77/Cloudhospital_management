@@ -1,0 +1,17 @@
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { DashboardService } from './dashboard.service';
+import { SessionAuthGuard } from '../common/guards/session-auth.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+
+@Controller('dashboard')
+@UseGuards(SessionAuthGuard, PermissionsGuard)
+export class DashboardController {
+  constructor(private readonly dashboardService: DashboardService) {}
+
+  @Get('summary')
+  @RequirePermissions('dashboard:read')
+  async getSummary(@Query('date') date?: string) {
+    return this.dashboardService.getSummary(date);
+  }
+}
