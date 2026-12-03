@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { StaffService } from './staff.service';
@@ -22,10 +22,16 @@ const createStaffSchema = z.object({
 const createDoctorSchema = z.object({
   staffId: z.string().uuid(),
   departmentId: z.string().uuid(),
-  registrationNumber: z.string().min(2).max(80),
+  registrationNumber: z.string().min(2).max(80).optional().or(z.literal('')),
   specialization: z.string().min(2).max(120),
   qualification: z.string().min(2).max(150),
   consultationFee: z.coerce.number().min(0),
+});
+
+const createDepartmentSchema = z.object({
+  code: z.string().min(2).max(30),
+  name: z.string().min(2).max(100),
+  description: z.string().optional(),
 });
 
 @Controller()
@@ -36,6 +42,16 @@ export class StaffController {
   @Get('departments')
   async listDepartments() {
     return this.staffService.listDepartments();
+  }
+
+  @Post('departments')
+  @RequirePermissions('settings:manage')
+  async createDepartment(
+    @Body(new ZodValidationPipe(createDepartmentSchema)) body: z.infer<typeof createDepartmentSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.staffService.createDepartment(body, actor.id, req.ip);
   }
 
   @Get('staff')
@@ -56,8 +72,8 @@ export class StaffController {
 
   @Get('doctors')
   @RequirePermissions('doctors:read')
-  async listDoctors() {
-    return this.staffService.listDoctors();
+  async listDoctors(@Query('departmentId') departmentId?: string) {
+    return this.staffService.listDoctors(departmentId);
   }
 
   @Post('doctors')

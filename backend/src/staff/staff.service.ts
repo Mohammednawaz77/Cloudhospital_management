@@ -17,6 +17,28 @@ export class StaffService {
     });
   }
 
+  async createDepartment(
+    input: { code: string; name: string; description?: string },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const dept = await this.prisma.department.create({
+      data: {
+        code: input.code.trim().toUpperCase(),
+        name: input.name.trim(),
+        description: input.description || null,
+      },
+    });
+    await this.audit.log({
+      userId: actorId,
+      action: 'DEPARTMENT_CREATED',
+      entityType: 'department',
+      entityId: dept.id,
+      ipAddress,
+    });
+    return dept;
+  }
+
   async listStaff() {
     return this.prisma.staff.findMany({
       where: { deletedAt: null },
@@ -68,8 +90,12 @@ export class StaffService {
     return staff;
   }
 
-  async listDoctors() {
+  async listDoctors(departmentId?: string) {
     return this.prisma.doctor.findMany({
+      where: {
+        ...(departmentId ? { departmentId } : {}),
+        staff: { status: 'ACTIVE', deletedAt: null },
+      },
       include: {
         staff: { select: { firstName: true, lastName: true, phone: true, email: true, status: true } },
         department: { select: { id: true, name: true } },
@@ -82,7 +108,7 @@ export class StaffService {
     input: {
       staffId: string;
       departmentId: string;
-      registrationNumber: string;
+      registrationNumber?: string;
       specialization: string;
       qualification: string;
       consultationFee: number;
@@ -91,18 +117,21 @@ export class StaffService {
     actorId: string,
     ipAddress?: string,
   ) {
-    const existing = await this.prisma.doctor.findUnique({
-      where: { registrationNumber: input.registrationNumber },
-    });
-    if (existing) {
-      throw new ConflictException('Doctor registration number already exists');
+    const regNo = input.registrationNumber?.trim() || null;
+    if (regNo) {
+      const existing = await this.prisma.doctor.findUnique({
+        where: { registrationNumber: regNo },
+      });
+      if (existing) {
+        throw new ConflictException('Doctor registration number already exists');
+      }
     }
 
     const doc = await this.prisma.doctor.create({
       data: {
         staffId: input.staffId,
         departmentId: input.departmentId,
-        registrationNumber: input.registrationNumber,
+        registrationNumber: regNo,
         specialization: input.specialization,
         qualification: input.qualification,
         consultationFee: input.consultationFee,

@@ -1,18 +1,50 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
 export class OpdService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly pdf: PdfService,
   ) {}
 
-  async getQueue() {
+  private isDoctorOnly(actor?: AuthenticatedUser): boolean {
+    if (!actor) return false;
+    return (
+      actor.roles.includes('DOCTOR') &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('HOSPITAL_MANAGER') &&
+      !actor.roles.includes('RECEPTIONIST')
+    );
+  }
+
+  private async getDoctorIdForUser(userId: string): Promise<string | null> {
+    const doc = await this.prisma.doctor.findFirst({
+      where: { staff: { userId } },
+      select: { id: true },
+    });
+    return doc?.id ?? null;
+  }
+
+  async getQueue(actor?: AuthenticatedUser) {
+    const where: Prisma.EncounterWhereInput = { type: 'OPD', status: 'OPEN' };
+    if (this.isDoctorOnly(actor) && actor) {
+      const doctorId = await this.getDoctorIdForUser(actor.id);
+      if (!doctorId) return [];
+      where.OR = [
+        { appointment: { doctorId } },
+        { appointmentId: null },
+      ];
+    }
+
     return this.prisma.encounter.findMany({
-      where: { type: 'OPD', status: 'OPEN' },
+      where,
       orderBy: { startedAt: 'asc' },
       include: {
         patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, phone: true, gender: true, ageYears: true } },
@@ -49,8 +81,237 @@ export class OpdService {
     return enc;
   }
 
-  async listConsultations() {
+  async createReceptionVisit(
+    input: {
+      patientId?: string;
+      firstName?: string;
+      lastName?: string;
+      ageYears?: number;
+      dateOfBirth?: string;
+      gender?: string;
+      phone?: string;
+      address?: string;
+      city?: string;
+      confirmDuplicate?: boolean;
+      doctorId: string;
+      consultationFee?: number;
+      amountPaid?: number;
+      paymentMethodId?: string;
+    },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const feeEstimate = input.consultationFee ?? 0;
+    const shouldCheckPm = input.amountPaid === undefined || Number(input.amountPaid) > 0 || feeEstimate > 0;
+
+    const [doctor, dupPatient, pm] = await Promise.all([
+      this.prisma.doctor.findUnique({
+        where: { id: input.doctorId },
+        include: {
+          staff: { select: { firstName: true, lastName: true, status: true, deletedAt: true } },
+          department: { select: { id: true, name: true } },
+        },
+      }),
+      !input.patientId && !input.confirmDuplicate && input.firstName?.trim() && input.phone?.trim()
+        ? this.prisma.patient.findFirst({
+            where: {
+              deletedAt: null,
+              phone: input.phone.trim(),
+              firstName: { equals: input.firstName.trim(), mode: 'insensitive' },
+            },
+          })
+        : Promise.resolve(null),
+      shouldCheckPm
+        ? input.paymentMethodId
+          ? this.prisma.paymentMethod.findUnique({ where: { id: input.paymentMethodId } })
+          : this.prisma.paymentMethod.findFirst({ where: { isActive: true }, orderBy: { code: 'asc' } })
+        : Promise.resolve(null),
+    ]);
+
+    if (!doctor || doctor.staff.status !== 'ACTIVE' || doctor.staff.deletedAt !== null) {
+      throw new BadRequestException('Selected doctor is not active or does not exist');
+    }
+
+    if (!input.patientId) {
+      if (!input.firstName?.trim() || !input.phone?.trim() || !input.gender) {
+        throw new BadRequestException('Patient name, gender, and mobile number are required');
+      }
+      if (dupPatient) {
+        throw new ConflictException(
+          `Potential duplicate patient: ${dupPatient.firstName} ${dupPatient.lastName} (${dupPatient.patientCode})`,
+        );
+      }
+    }
+
+    const fee = input.consultationFee !== undefined ? Number(input.consultationFee) : Number(doctor.consultationFee);
+    const paid = input.amountPaid !== undefined ? Number(input.amountPaid) : fee;
+    if (paid > fee + 0.01) {
+      throw new BadRequestException('Amount paid cannot exceed consultation fee');
+    }
+
+    const now = new Date();
+    const doctorFullName = `Dr. ${doctor.staff.firstName} ${doctor.staff.lastName}`;
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        let patient = input.patientId
+          ? await tx.patient.findFirst({ where: { id: input.patientId, deletedAt: null } })
+          : null;
+
+        if (input.patientId && !patient) {
+          throw new NotFoundException('Selected patient not found');
+        }
+
+        if (!patient) {
+          patient = await tx.patient.create({
+            data: {
+              patientCode: generateCode('PAT'),
+              firstName: input.firstName!.trim(),
+              lastName: (input.lastName || '').trim(),
+              ageYears: input.ageYears ?? null,
+              dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
+              gender: input.gender!,
+              phone: input.phone!.trim(),
+              address: input.address || null,
+              city: input.city || null,
+            },
+          });
+        }
+
+        const appointment = await tx.appointment.create({
+          data: {
+            appointmentCode: generateCode('APT'),
+            patientId: patient.id,
+            doctorId: doctor.id,
+            departmentId: doctor.departmentId,
+            scheduledAt: now,
+            checkedInAt: now,
+            status: 'CHECKED_IN',
+            reason: 'OPD Consultation',
+          },
+        });
+
+        const invStatus = paid <= 0 ? 'ISSUED' : paid >= fee - 0.01 ? 'PAID' : 'PARTIAL';
+
+        const [encounter, invoice] = await Promise.all([
+          tx.encounter.create({
+            data: {
+              encounterCode: generateCode('OPD'),
+              patientId: patient.id,
+              appointmentId: appointment.id,
+              type: 'OPD',
+              status: 'OPEN',
+            },
+          }),
+          tx.invoice.create({
+            data: {
+              invoiceNumber: generateCode('INV'),
+              patientId: patient.id,
+              invoiceType: 'OPD',
+              subtotal: fee,
+              discount: 0,
+              taxAmount: 0,
+              totalAmount: fee,
+              paidAmount: paid,
+              status: invStatus,
+              issuedById: actorId,
+              items: {
+                create: [
+                  {
+                    description: `OPD Consultation - ${doctorFullName}`,
+                    itemType: 'CONSULTATION',
+                    quantity: 1,
+                    unitPrice: fee,
+                    lineTotal: fee,
+                  },
+                ],
+              },
+            },
+          }),
+        ]);
+
+        let receiptNumber: string | null = null;
+        let paymentMethodName = 'Unpaid';
+        if (paid > 0 && pm) {
+          paymentMethodName = pm.name;
+          receiptNumber = generateCode('RCP');
+          await tx.payment.create({
+            data: {
+              receiptNumber,
+              invoiceId: invoice.id,
+              appointmentId: appointment.id,
+              paymentMethodId: pm.id,
+              amount: paid,
+              receivedById: actorId,
+              receiptSnapshotJson: {
+                receiptNumber,
+                patientCode: patient.patientCode,
+                patientName: `${patient.firstName} ${patient.lastName}`.trim(),
+                appointmentCode: appointment.appointmentCode,
+                scheduledAt: appointment.scheduledAt.toISOString(),
+                doctorId: doctor.id,
+                doctorName: doctorFullName,
+                doctorQualification: doctor.qualification,
+                doctorSpecialization: doctor.specialization,
+                departmentName: doctor.department.name,
+                consultationFee: fee,
+                amountPaid: paid,
+                totalPaidOnInvoice: paid,
+                outstandingBalance: Math.max(0, fee - paid),
+                paymentMethod: pm.name,
+                paymentStatus: invStatus,
+              },
+            },
+          });
+        }
+
+        return {
+          patient,
+          appointment,
+          encounter,
+          doctor: {
+            id: doctor.id,
+            name: doctorFullName,
+            qualification: doctor.qualification,
+            specialization: doctor.specialization,
+            departmentName: doctor.department.name,
+          },
+          billing: {
+            invoiceNumber: invoice.invoiceNumber,
+            receiptNumber,
+            consultationFee: fee,
+            amountPaid: paid,
+            balance: Math.max(0, fee - paid),
+            paymentStatus: invStatus,
+            paymentMethod: paymentMethodName,
+          },
+        };
+      },
+      { maxWait: 5000, timeout: 15000 },
+    );
+
+    void this.audit.log({
+      userId: actorId,
+      action: 'RECEPTION_VISIT_CREATED',
+      entityType: 'appointment',
+      entityId: result.appointment.id,
+      metadata: { patientCode: result.patient.patientCode, doctorId: doctor.id },
+      ipAddress,
+    }).catch(() => undefined);
+
+    return result;
+  }
+
+  async listConsultations(actor?: AuthenticatedUser) {
+    const where: Prisma.ConsultationWhereInput = {};
+    if (this.isDoctorOnly(actor) && actor) {
+      const doctorId = await this.getDoctorIdForUser(actor.id);
+      if (!doctorId) return [];
+      where.doctorId = doctorId;
+    }
+
     return this.prisma.consultation.findMany({
+      where,
       orderBy: { consultationDate: 'desc' },
       take: 100,
       include: {
@@ -68,9 +329,11 @@ export class OpdService {
       doctorId: string;
       chiefComplaint: string;
       observations?: string;
+      vitalsJson?: Record<string, string | number>;
       diagnosis?: string;
       treatmentPlan?: string;
       followUpDate?: string;
+      prescriptionNotes?: string;
       prescriptionItems?: Array<{
         medicineId?: string;
         medicineName: string;
@@ -82,10 +345,20 @@ export class OpdService {
       }>;
       labTestIds?: string[];
     },
-    actorId: string,
+    actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
+    if (this.isDoctorOnly(actor)) {
+      const ownDocId = await this.getDoctorIdForUser(actor.id);
+      if (!ownDocId || ownDocId !== input.doctorId) {
+        throw new ForbiddenException('You can only record consultations under your own doctor profile');
+      }
+    }
+
     const result = await this.prisma.$transaction(async (tx) => {
+      const encounter = await tx.encounter.findUnique({ where: { id: input.encounterId } });
+      if (!encounter) throw new NotFoundException('OPD encounter not found');
+
       const consultation = await tx.consultation.create({
         data: {
           encounterId: input.encounterId,
@@ -93,6 +366,7 @@ export class OpdService {
           doctorId: input.doctorId,
           chiefComplaint: input.chiefComplaint,
           observations: input.observations || null,
+          vitalsJson: (input.vitalsJson as Prisma.InputJsonValue) ?? Prisma.JsonNull,
           diagnosis: input.diagnosis || null,
           treatmentPlan: input.treatmentPlan || null,
           followUpDate: input.followUpDate ? new Date(input.followUpDate) : null,
@@ -104,6 +378,7 @@ export class OpdService {
           data: {
             consultationId: consultation.id,
             patientId: input.patientId,
+            notes: input.prescriptionNotes || null,
             items: {
               create: input.prescriptionItems.map((item) => ({
                 medicineId: item.medicineId || null,
@@ -129,7 +404,7 @@ export class OpdService {
               orderNumber: generateCode('LAB'),
               patientId: input.patientId,
               encounterId: input.encounterId,
-              orderedById: actorId,
+              orderedById: actor.id,
               status: 'ORDERED',
               items: {
                 create: tests.map((t) => ({
@@ -148,11 +423,18 @@ export class OpdService {
         data: { status: 'COMPLETED', closedAt: new Date() },
       });
 
+      if (encounter.appointmentId) {
+        await tx.appointment.update({
+          where: { id: encounter.appointmentId },
+          data: { status: 'COMPLETED' },
+        });
+      }
+
       return consultation;
     });
 
     await this.audit.log({
-      userId: actorId,
+      userId: actor.id,
       action: 'CONSULTATION_CREATED',
       entityType: 'consultation',
       entityId: result.id,
@@ -160,5 +442,39 @@ export class OpdService {
     });
 
     return result;
+  }
+
+  async getPrescriptionPdf(
+    prescriptionId: string,
+    actor: AuthenticatedUser,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id: prescriptionId },
+      include: {
+        patient: true,
+        items: true,
+        consultation: {
+          include: {
+            doctor: {
+              include: {
+                staff: { select: { firstName: true, lastName: true } },
+                department: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!rx) throw new NotFoundException('Prescription not found');
+
+    if (this.isDoctorOnly(actor)) {
+      const ownDocId = await this.getDoctorIdForUser(actor.id);
+      if (!ownDocId || rx.consultation.doctorId !== ownDocId) {
+        throw new ForbiddenException('You are not authorized to access this prescription');
+      }
+    }
+
+    const buffer = await this.pdf.generatePrescriptionPdf(rx);
+    return { buffer, filename: `RX-${rx.id.slice(0, 8).toUpperCase()}.pdf` };
   }
 }

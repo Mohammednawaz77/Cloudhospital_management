@@ -1,8 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+
+function toPaise(val: number | string | { toString(): string }): number {
+  return Math.round(Number(val.toString()) * 100);
+}
+
+function fromPaise(paise: number): number {
+  return Math.round(paise) / 100;
+}
 
 @Injectable()
 export class BillingService {
@@ -39,13 +48,21 @@ export class BillingService {
       taxPercent?: number;
       items: Array<{ description: string; itemType: string; quantity: number; unitPrice: number }>;
     },
-    actorId: string,
+    actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
-    const subtotal = input.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
-    const discount = input.discount ?? 0;
-    const taxAmount = ((Math.max(0, subtotal - discount)) * (input.taxPercent ?? 0)) / 100;
-    const totalAmount = Math.max(0, subtotal - discount + taxAmount);
+    const discountPaise = toPaise(input.discount ?? 0);
+    if (discountPaise > 0 && !actor.permissions.includes('billing:refund')) {
+      throw new ForbiddenException('You are not authorized to apply billing discounts');
+    }
+
+    const subtotalPaise = input.items.reduce(
+      (s, i) => s + i.quantity * toPaise(i.unitPrice),
+      0,
+    );
+    const taxablePaise = Math.max(0, subtotalPaise - discountPaise);
+    const taxPaise = Math.round((taxablePaise * (input.taxPercent ?? 0)) / 100);
+    const totalPaise = taxablePaise + taxPaise;
 
     const invoice = await this.prisma.invoice.create({
       data: {
@@ -53,20 +70,66 @@ export class BillingService {
         patientId: input.patientId,
         encounterId: input.encounterId || null,
         invoiceType: input.invoiceType,
-        subtotal,
-        discount,
-        taxAmount,
-        totalAmount,
+        subtotal: fromPaise(subtotalPaise),
+        discount: fromPaise(discountPaise),
+        taxAmount: fromPaise(taxPaise),
+        totalAmount: fromPaise(totalPaise),
         paidAmount: 0,
         status: 'ISSUED',
-        issuedById: actorId,
+        issuedById: actor.id,
         items: {
           create: input.items.map((i) => ({
             description: i.description,
             itemType: i.itemType,
             quantity: i.quantity,
-            unitPrice: i.unitPrice,
-            lineTotal: i.quantity * i.unitPrice,
+            unitPrice: fromPaise(toPaise(i.unitPrice)),
+            lineTotal: fromPaise(i.quantity * toPaise(i.unitPrice)),
+          })),
+        },
+      },
+      include: { patient: true, items: true },
+    });
+
+    await this.audit.log({
+      userId: actor.id,
+      action: 'INVOICE_CREATED',
+      entityType: 'invoice',
+      entityId: invoice.id,
+      ipAddress,
+    });
+
+    return invoice;
+  }
+
+  async createInvoiceFromLabOrder(labOrderId: string, actorId: string, ipAddress?: string) {
+    const order = await this.prisma.labOrder.findUnique({
+      where: { id: labOrderId },
+      include: { items: { include: { labTest: true } } },
+    });
+    if (!order) throw new NotFoundException('Lab order not found');
+
+    const subtotalPaise = order.items.reduce((s, i) => s + toPaise(i.price), 0);
+    const invoice = await this.prisma.invoice.create({
+      data: {
+        invoiceNumber: generateCode('INV'),
+        patientId: order.patientId,
+        encounterId: order.encounterId,
+        invoiceType: 'LAB',
+        subtotal: fromPaise(subtotalPaise),
+        discount: 0,
+        taxAmount: 0,
+        totalAmount: fromPaise(subtotalPaise),
+        paidAmount: 0,
+        status: 'ISSUED',
+        issuedById: actorId,
+        items: {
+          create: order.items.map((i) => ({
+            description: `Lab Test: ${i.labTest.name} (${i.labTest.code})`,
+            itemType: 'LAB',
+            referenceId: i.id,
+            quantity: 1,
+            unitPrice: fromPaise(toPaise(i.price)),
+            lineTotal: fromPaise(toPaise(i.price)),
           })),
         },
       },
@@ -75,13 +138,39 @@ export class BillingService {
 
     await this.audit.log({
       userId: actorId,
-      action: 'INVOICE_CREATED',
+      action: 'LAB_INVOICE_CREATED',
       entityType: 'invoice',
       entityId: invoice.id,
+      metadata: { labOrderId },
       ipAddress,
     });
 
     return invoice;
+  }
+
+  async voidInvoice(invoiceId: string, reason: string, actorId: string, ipAddress?: string) {
+    const inv = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
+    if (!inv) throw new NotFoundException('Invoice not found');
+    if (inv.status === 'VOID') throw new BadRequestException('Invoice is already void');
+    if (toPaise(inv.paidAmount) > 0) {
+      throw new BadRequestException('Cannot void an invoice with active payments; process a refund first');
+    }
+
+    const updated = await this.prisma.invoice.update({
+      where: { id: invoiceId },
+      data: { status: 'VOID' },
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'INVOICE_VOIDED',
+      entityType: 'invoice',
+      entityId: invoiceId,
+      metadata: { reason },
+      ipAddress,
+    });
+
+    return updated;
   }
 
   async recordPayment(
@@ -96,9 +185,10 @@ export class BillingService {
       if (!inv) throw new NotFoundException('Invoice not found');
       if (inv.status === 'VOID') throw new BadRequestException('Cannot pay a voided invoice');
 
-      const remaining = Number(inv.totalAmount) - Number(inv.paidAmount);
-      if (input.amount > remaining + 0.01) {
-        throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
+      const remainingPaise = toPaise(inv.totalAmount) - toPaise(inv.paidAmount);
+      const payPaise = toPaise(input.amount);
+      if (payPaise > remainingPaise) {
+        throw new BadRequestException(`Payment exceeds remaining balance (${fromPaise(remainingPaise).toFixed(2)})`);
       }
 
       const pay = await tx.payment.create({
@@ -106,19 +196,19 @@ export class BillingService {
           receiptNumber: generateCode('RCP'),
           invoiceId: inv.id,
           paymentMethodId: input.paymentMethodId,
-          amount: input.amount,
+          amount: fromPaise(payPaise),
           referenceNo: input.referenceNo || null,
           receivedById: actorId,
           notes: input.notes || null,
         },
       });
 
-      const newPaid = Number(inv.paidAmount) + input.amount;
-      const newStatus = newPaid >= Number(inv.totalAmount) - 0.01 ? 'PAID' : 'PARTIAL';
+      const newPaidPaise = toPaise(inv.paidAmount) + payPaise;
+      const newStatus = newPaidPaise >= toPaise(inv.totalAmount) ? 'PAID' : 'PARTIAL';
 
       await tx.invoice.update({
         where: { id: inv.id },
-        data: { paidAmount: newPaid, status: newStatus },
+        data: { paidAmount: fromPaise(newPaidPaise), status: newStatus },
       });
 
       return pay;
@@ -215,6 +305,12 @@ export class BillingService {
       where: { id: paymentId },
       include: {
         paymentMethod: true,
+        appointment: {
+          include: {
+            department: true,
+            doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
+          },
+        },
         invoice: { include: { patient: true } },
       },
     });

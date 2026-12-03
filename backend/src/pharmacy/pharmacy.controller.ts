@@ -22,9 +22,14 @@ const createMedSchema = z.object({
 
 const createSaleSchema = z.object({
   patientId: z.string().uuid().optional(),
+  prescriptionId: z.string().uuid().optional(),
   customerName: z.string().optional(),
   discount: z.coerce.number().min(0).optional(),
   items: z.array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1) })).min(1),
+});
+
+const returnSaleSchema = z.object({
+  reason: z.string().min(2),
 });
 
 @Controller('pharmacy')
@@ -47,6 +52,12 @@ export class PharmacyController {
     return this.pharmacyService.createMedicine(body, actor.id);
   }
 
+  @Get('prescriptions')
+  @RequirePermissions('pharmacy:read')
+  async listPrescriptions() {
+    return this.pharmacyService.listActivePrescriptions();
+  }
+
   @Get('sales')
   @RequirePermissions('pharmacy:read')
   async listSales() {
@@ -61,6 +72,17 @@ export class PharmacyController {
     @Req() req: Request,
   ) {
     return this.pharmacyService.createSale(body, actor.id, req.ip);
+  }
+
+  @Post('sales/:id/return')
+  @RequirePermissions('pharmacy:sell')
+  async returnSale(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(returnSaleSchema)) body: z.infer<typeof returnSaleSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.pharmacyService.returnSale(id, body.reason, actor.id, req.ip);
   }
 
   @Get('sales/:id/invoice.pdf')

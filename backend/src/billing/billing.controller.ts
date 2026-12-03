@@ -38,6 +38,10 @@ const refundSchema = z.object({
   reason: z.string().min(2),
 });
 
+const voidSchema = z.object({
+  reason: z.string().min(2),
+});
+
 const expenseSchema = z.object({
   category: z.string().min(2),
   description: z.string().min(2),
@@ -69,7 +73,28 @@ export class BillingController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.billingService.createInvoice(body, actor.id, req.ip);
+    return this.billingService.createInvoice(body, actor, req.ip);
+  }
+
+  @Post('lab-orders/:id/invoice')
+  @RequirePermissions('billing:write')
+  async invoiceLabOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.billingService.createInvoiceFromLabOrder(id, actor.id, req.ip);
+  }
+
+  @Post('invoices/:id/void')
+  @RequirePermissions('billing:refund')
+  async voidInvoice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(voidSchema)) body: z.infer<typeof voidSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.billingService.voidInvoice(id, body.reason, actor.id, req.ip);
   }
 
   @Post('payments')

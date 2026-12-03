@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Plus, ShoppingCart } from 'lucide-react';
+import { Download, Plus, RotateCcw, ShoppingCart } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 
@@ -19,31 +19,59 @@ interface PharmacySale {
   id: string;
   saleNumber: string;
   totalAmount: string;
+  status: string;
   soldAt: string;
   customerName: string | null;
   patient: { patientCode: string; firstName: string; lastName: string } | null;
   items: Array<{ quantity: number; medicine: { brandName: string } }>;
 }
 
+interface ActivePrescription {
+  id: string;
+  createdAt: string;
+  notes: string | null;
+  patient: { id: string; patientCode: string; firstName: string; lastName: string };
+  consultation: { doctor: { staff: { firstName: string; lastName: string } } };
+  items: Array<{
+    id: string;
+    medicineId: string | null;
+    medicineName: string;
+    dosage: string;
+    frequency: string;
+    duration: string;
+    quantity: number;
+  }>;
+}
+
+const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
 export function PharmacyPage() {
   const { hospital, hasPermission } = useAuth();
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [sales, setSales] = useState<PharmacySale[]>([]);
+  const [prescriptions, setPrescriptions] = useState<ActivePrescription[]>([]);
   const [patients, setPatients] = useState<Array<{ id: string; patientCode: string; firstName: string; lastName: string }>>([]);
   const [showAddMed, setShowAddMed] = useState(false);
   const [medForm, setMedForm] = useState({ code: '', brandName: '', genericName: '', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: '5' });
   const [saleForm, setSaleForm] = useState({ patientId: '', customerName: '', medicineId: '', quantity: '1' });
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const loadAll = async () => {
-    const [m, s, p] = await Promise.all([
-      apiFetch<Medicine[]>('/pharmacy/medicines'),
-      apiFetch<PharmacySale[]>('/pharmacy/sales'),
-      apiFetch<typeof patients>('/patients'),
-    ]);
-    setMedicines(m);
-    setSales(s);
-    setPatients(p);
+    try {
+      const [m, s, rx, p] = await Promise.all([
+        apiFetch<Medicine[]>('/pharmacy/medicines'),
+        apiFetch<PharmacySale[]>('/pharmacy/sales'),
+        apiFetch<ActivePrescription[]>('/pharmacy/prescriptions'),
+        apiFetch<typeof patients>('/patients'),
+      ]);
+      setMedicines(m);
+      setSales(s);
+      setPrescriptions(rx);
+      setPatients(p);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load pharmacy data');
+    }
   };
 
   useEffect(() => {
@@ -68,6 +96,7 @@ export function PharmacyPage() {
   const handleSale = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setMessage(null);
     try {
       await apiFetch('/pharmacy/sales', {
         method: 'POST',
@@ -78,9 +107,54 @@ export function PharmacyPage() {
         }),
       });
       setSaleForm({ patientId: '', customerName: '', medicineId: '', quantity: '1' });
+      setMessage('Medicines dispensed, stock updated, and invoice recorded.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sale failed');
+    }
+  };
+
+  const dispensePrescription = async (rx: ActivePrescription) => {
+    setError(null);
+    setMessage(null);
+    const dispensable = rx.items
+      .filter((i) => Boolean(i.medicineId))
+      .map((i) => ({ medicineId: i.medicineId!, quantity: i.quantity }));
+
+    if (dispensable.length === 0) {
+      setError('Prescribed medicines are not linked to catalog items. Use the quick dispense form.');
+      return;
+    }
+
+    try {
+      await apiFetch('/pharmacy/sales', {
+        method: 'POST',
+        body: JSON.stringify({
+          patientId: rx.patient.id,
+          prescriptionId: rx.id,
+          items: dispensable,
+        }),
+      });
+      setMessage(`Prescription dispensed for ${rx.patient.firstName} ${rx.patient.lastName}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to dispense prescription');
+    }
+  };
+
+  const handleReturn = async (saleId: string) => {
+    const reason = window.prompt('Enter reason for pharmacy return:');
+    if (!reason) return;
+    setError(null);
+    try {
+      await apiFetch(`/pharmacy/sales/${saleId}/return`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setMessage('Sale returned and batch stock restored.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Return failed');
     }
   };
 
@@ -89,7 +163,9 @@ export function PharmacyPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Pharmacy & Dispensing</h1>
-          <p className="text-sm text-slate-500">Medicine catalog, FEFO batch dispensing, and downloadable sales invoices</p>
+          <p className="text-sm text-slate-500">
+            Authorized prescriptions, FEFO batch dispensing, returns, and pharmacy invoices
+          </p>
         </div>
         {hasPermission('pharmacy:sell') && (
           <button onClick={() => setShowAddMed((v) => !v)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
@@ -99,6 +175,7 @@ export function PharmacyPage() {
       </div>
 
       {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      {message && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
       {showAddMed && (
         <form onSubmit={handleCreateMed} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -113,6 +190,40 @@ export function PharmacyPage() {
             <button type="button" onClick={() => setShowAddMed(false)} className="px-4 py-2 rounded-lg border text-sm">Cancel</button>
           </div>
         </form>
+      )}
+
+      {prescriptions.length > 0 && (
+        <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+          <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">
+            Active Doctor Prescriptions ({prescriptions.length})
+          </div>
+          <div className="divide-y divide-slate-100">
+            {prescriptions.map((rx) => (
+              <div key={rx.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                <div>
+                  <div className="font-medium text-slate-900">
+                    {rx.patient.firstName} {rx.patient.lastName}{' '}
+                    <span className="text-xs text-slate-500">({rx.patient.patientCode})</span>
+                    <span className="text-xs text-slate-400 ml-2">
+                      • Prescribed by Dr. {rx.consultation.doctor.staff.firstName} {rx.consultation.doctor.staff.lastName}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    {rx.items.map((i) => `${i.medicineName} (${i.dosage}, ${i.frequency}, Qty: ${i.quantity})`).join(' • ')}
+                  </div>
+                </div>
+                {hasPermission('pharmacy:sell') && (
+                  <button
+                    onClick={() => dispensePrescription(rx)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" /> Dispense Prescription
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {hasPermission('pharmacy:sell') && (
@@ -142,7 +253,8 @@ export function PharmacyPage() {
               <th className="px-4 py-3">Customer / Patient</th>
               <th className="px-4 py-3">Items</th>
               <th className="px-4 py-3">Total</th>
-              <th className="px-4 py-3 text-right">Invoice PDF</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -152,10 +264,20 @@ export function PharmacyPage() {
                 <td className="px-4 py-3">{s.patient ? `${s.patient.firstName} ${s.patient.lastName}` : (s.customerName || 'Walk-in')}</td>
                 <td className="px-4 py-3 text-xs">{s.items.map((i) => `${i.medicine.brandName} ×${i.quantity}`).join(', ')}</td>
                 <td className="px-4 py-3 font-semibold">{hospital.currencySymbol}{s.totalAmount}</td>
-                <td className="px-4 py-3 text-right">
-                  <a href={`/api/v1/pharmacy/sales/${s.id}/invoice.pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium">
+                <td className="px-4 py-3">
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${s.status === 'RETURNED' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                    {s.status}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right space-x-1">
+                  <a href={`${API_BASE}/pharmacy/sales/${s.id}/invoice.pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium">
                     <Download className="w-3.5 h-3.5" /> PDF
                   </a>
+                  {hasPermission('pharmacy:sell') && s.status !== 'RETURNED' && (
+                    <button onClick={() => handleReturn(s.id)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-50 text-amber-700 text-xs font-medium hover:bg-amber-100">
+                      <RotateCcw className="w-3.5 h-3.5" /> Return
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch } from '../services/api';
+import { apiFetch, setCsrfToken } from '../services/api';
 import { AuthUser, HospitalSettings } from '../types/auth';
 
 interface AuthContextValue {
@@ -39,9 +39,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const data = await apiFetch<{ user: AuthUser }>('/auth/me');
+      const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/me');
+      if (data.csrfToken) setCsrfToken(data.csrfToken);
       setUser(data.user);
     } catch {
+      setCsrfToken(null);
       setUser(null);
     }
   }, []);
@@ -53,10 +55,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser, refreshHospital]);
 
   const login = async (username: string, password: string) => {
-    const data = await apiFetch<{ user: AuthUser }>('/auth/login', {
+    const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
+    if (data.csrfToken) setCsrfToken(data.csrfToken);
     setUser(data.user);
   };
 
@@ -64,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiFetch('/auth/logout', { method: 'POST' });
     } finally {
+      setCsrfToken(null);
       setUser(null);
     }
   };

@@ -8,6 +8,7 @@ export interface AuthenticatedUser {
   roles: string[];
   permissions: string[];
   sessionId: string;
+  mustChangePassword: boolean;
 }
 
 export const CurrentUser = createParamDecorator(

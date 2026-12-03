@@ -124,6 +124,13 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
       'billing:refund', 'accounts:manage', 'reports:read',
     ],
   },
+  WARD_NURSE: {
+    name: 'Ward/Nursing Staff',
+    description: 'Ward bed monitoring, patient vitals, nursing notes, and medication administration.',
+    permissions: [
+      'dashboard:read', 'patients:read', 'ipd:read', 'ipd:write', 'pharmacy:read',
+    ],
+  },
 };
 
 async function main() {
@@ -231,6 +238,7 @@ async function main() {
     { username: 'pharmacy01', fullName: 'Deepak Verma', email: 'pharmacy01@cloudhospital.local', roleCode: 'PHARMACIST' },
     { username: 'inventory01', fullName: 'Neha Joshi', email: 'inventory01@cloudhospital.local', roleCode: 'INVENTORY_MANAGER' },
     { username: 'accountant01', fullName: 'Manoj Gupta', email: 'accountant01@cloudhospital.local', roleCode: 'ACCOUNTANT' },
+    { username: 'nurse01', fullName: 'Sunita Deshmukh', email: 'nurse01@cloudhospital.local', roleCode: 'WARD_NURSE' },
   ];
 
   for (const u of testUsers) {

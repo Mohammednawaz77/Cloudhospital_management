@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Shield, UserCheck, UserX } from 'lucide-react';
+import { History, KeyRound, Plus, Shield, ShieldOff, UserCheck, UserX, X } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
 interface RoleOption {
@@ -16,8 +16,24 @@ interface UserRecord {
   email: string | null;
   phone: string | null;
   isActive: boolean;
+  mustChangePassword?: boolean;
+  activeSessionsCount?: number;
   lastLoginAt: string | null;
   roles: Array<{ id: string; code: string; name: string }>;
+  staff?: {
+    id: string;
+    employeeCode: string;
+    jobTitle: string;
+    department?: { id: string; name: string } | null;
+  } | null;
+}
+
+interface ActivityEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  ipAddress: string | null;
+  createdAt: string;
 }
 
 export function UsersPage() {
@@ -32,7 +48,17 @@ export function UsersPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [roleCode, setRoleCode] = useState('RECEPTIONIST');
+  const [mustChangePassword, setMustChangePassword] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [resetBanner, setResetBanner] = useState<{
+    username: string;
+    resetToken: string;
+    expiresAt: string;
+  } | null>(null);
+  const [activityModal, setActivityModal] = useState<{
+    username: string;
+    items: ActivityEntry[];
+  } | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -62,7 +88,14 @@ export function UsersPage() {
     try {
       await apiFetch('/users', {
         method: 'POST',
-        body: JSON.stringify({ username, fullName, email, password, roleCode }),
+        body: JSON.stringify({
+          username,
+          fullName,
+          email,
+          password,
+          roleCode,
+          mustChangePassword,
+        }),
       });
       setShowCreate(false);
       setUsername('');
@@ -90,6 +123,41 @@ export function UsersPage() {
     }
   };
 
+  const handleResetPassword = async (user: UserRecord) => {
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        username: string;
+        resetToken: string;
+        expiresAt: string;
+      }>(`/users/${user.id}/reset-password`, { method: 'POST' });
+      setResetBanner(res);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to issue reset token');
+    }
+  };
+
+  const handleRevokeSessions = async (user: UserRecord) => {
+    setError(null);
+    try {
+      await apiFetch(`/users/${user.id}/revoke-sessions`, { method: 'POST' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke sessions');
+    }
+  };
+
+  const handleViewActivity = async (user: UserRecord) => {
+    setError(null);
+    try {
+      const items = await apiFetch<ActivityEntry[]>(`/users/${user.id}/activity`);
+      setActivityModal({ username: user.username, items });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load activity');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -111,6 +179,29 @@ export function UsersPage() {
       {error && (
         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
+        </div>
+      )}
+
+      {resetBanner && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">
+              One-Time Password Reset Token Issued for @{resetBanner.username}
+            </span>
+            <button
+              onClick={() => setResetBanner(null)}
+              className="text-amber-700 hover:text-amber-900"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-xs text-amber-800">
+            Share this single-use token securely with the employee (expires{' '}
+            {new Date(resetBanner.expiresAt).toLocaleString()}). Active sessions were revoked.
+          </p>
+          <div className="font-mono text-xs bg-white px-3 py-2 rounded border border-amber-200 break-all">
+            {resetBanner.resetToken}
+          </div>
         </div>
       )}
 
@@ -183,6 +274,14 @@ export function UsersPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
+            <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={mustChangePassword}
+                onChange={(e) => setMustChangePassword(e.target.checked)}
+              />
+              Require password change on first login
+            </label>
           </div>
           <div className="flex items-end gap-2">
             <button
@@ -211,6 +310,7 @@ export function UsersPage() {
               <th className="px-4 py-3">Full Name</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Sessions</th>
               <th className="px-4 py-3">Last Login</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
@@ -218,7 +318,7 @@ export function UsersPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                   Loading users...
                 </td>
               </tr>
@@ -228,7 +328,14 @@ export function UsersPage() {
                   <td className="px-4 py-3 font-medium text-slate-900">
                     {u.username}
                   </td>
-                  <td className="px-4 py-3 text-slate-700">{u.fullName}</td>
+                  <td className="px-4 py-3 text-slate-700">
+                    <div>{u.fullName}</div>
+                    {u.staff?.department && (
+                      <div className="text-[11px] text-slate-400">
+                        {u.staff.department.name}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {u.roles.map((r) => (
                       <span
@@ -240,7 +347,7 @@ export function UsersPage() {
                       </span>
                     ))}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 space-y-1">
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                         u.isActive
@@ -250,6 +357,14 @@ export function UsersPage() {
                     >
                       {u.isActive ? 'Active' : 'Disabled'}
                     </span>
+                    {u.mustChangePassword && (
+                      <div className="text-[11px] text-amber-600 font-medium">
+                        Temp password
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">
+                    {u.activeSessionsCount ?? 0} active
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-500">
                     {u.lastLoginAt
@@ -257,22 +372,48 @@ export function UsersPage() {
                       : 'Never'}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => toggleStatus(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      {u.isActive ? (
-                        <>
-                          <UserX className="w-3.5 h-3.5 text-red-600" />
-                          Disable
-                        </>
-                      ) : (
-                        <>
-                          <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                          Enable
-                        </>
-                      )}
-                    </button>
+                    <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                      <button
+                        onClick={() => handleResetPassword(u)}
+                        title="Issue single-use password reset token"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                        Reset
+                      </button>
+                      <button
+                        onClick={() => handleRevokeSessions(u)}
+                        title="Revoke active sessions"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <ShieldOff className="w-3.5 h-3.5 text-slate-600" />
+                        Revoke
+                      </button>
+                      <button
+                        onClick={() => handleViewActivity(u)}
+                        title="View account activity"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <History className="w-3.5 h-3.5 text-medical-600" />
+                        Activity
+                      </button>
+                      <button
+                        onClick={() => toggleStatus(u)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        {u.isActive ? (
+                          <>
+                            <UserX className="w-3.5 h-3.5 text-red-600" />
+                            Disable
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            Enable
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -280,6 +421,46 @@ export function UsersPage() {
           </tbody>
         </table>
       </div>
+
+      {activityModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+            <div className="px-5 py-4 border-b flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">
+                Account Activity — @{activityModal.username}
+              </h3>
+              <button
+                onClick={() => setActivityModal(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100 text-sm">
+              {activityModal.items.length === 0 ? (
+                <p className="text-slate-400 text-center py-6">No audit activity recorded.</p>
+              ) : (
+                activityModal.items.map((item) => (
+                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-4">
+                    <div>
+                      <span className="font-mono text-xs font-semibold text-medical-700">
+                        {item.action}
+                      </span>
+                      <span className="text-xs text-slate-500 ml-2">
+                        ({item.entityType})
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-400 text-right">
+                      {new Date(item.createdAt).toLocaleString()}
+                      {item.ipAddress ? ` • ${item.ipAddress}` : ''}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

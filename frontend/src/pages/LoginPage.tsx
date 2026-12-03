@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Building2, Lock, User, AlertCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/api';
@@ -122,7 +122,16 @@ export function LoginPage() {
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
 
-          <p className="text-xs text-center text-slate-400 pt-2">
+          <div className="text-center pt-1">
+            <Link
+              to="/reset-password"
+              className="text-xs text-medical-600 hover:underline font-medium"
+            >
+              Have a one-time password reset token?
+            </Link>
+          </div>
+
+          <p className="text-xs text-center text-slate-400">
             Authorized hospital personnel only. All actions are audited.
           </p>
         </form>

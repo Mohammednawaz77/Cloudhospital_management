@@ -29,15 +29,28 @@ export class SessionAuthGuard implements CanActivate {
 
     const session = await this.prisma.session.findUnique({
       where: { tokenHash },
-      include: {
+      select: {
+        id: true,
+        expiresAt: true,
+        revokedAt: true,
         user: {
-          include: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            email: true,
+            isActive: true,
+            mustChangePassword: true,
+            deletedAt: true,
             userRoles: {
-              include: {
+              select: {
                 role: {
-                  include: {
+                  select: {
+                    code: true,
                     rolePermissions: {
-                      include: { permission: true },
+                      select: {
+                        permission: { select: { code: true } },
+                      },
                     },
                   },
                 },
@@ -75,6 +88,7 @@ export class SessionAuthGuard implements CanActivate {
       roles,
       permissions: Array.from(permissionSet),
       sessionId: session.id,
+      mustChangePassword: session.user.mustChangePassword,
     };
 
     request.user = authUser;

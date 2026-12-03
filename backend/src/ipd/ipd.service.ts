@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
 export class IpdService {
@@ -42,8 +43,54 @@ export class IpdService {
     return this.prisma.ward.create({ data: input });
   }
 
-  async createBed(input: { wardId: string; bedNumber: string }) {
-    return this.prisma.bed.create({ data: { wardId: input.wardId, bedNumber: input.bedNumber, status: 'AVAILABLE' } });
+  async createBed(input: { wardId: string; bedNumber: string; roomNumber?: string; bedCategory?: string }) {
+    return this.prisma.bed.create({
+      data: {
+        wardId: input.wardId,
+        bedNumber: input.bedNumber,
+        roomNumber: input.roomNumber || null,
+        bedCategory: input.bedCategory || null,
+        status: 'AVAILABLE',
+      },
+    });
+  }
+
+  async updateBedStatus(bedId: string, status: 'AVAILABLE' | 'RESERVED' | 'MAINTENANCE', actorId: string) {
+    const bed = await this.prisma.bed.findUnique({ where: { id: bedId } });
+    if (!bed) throw new NotFoundException('Bed not found');
+    if (bed.status === 'OCCUPIED') {
+      throw new ConflictException('Cannot change status of an occupied bed');
+    }
+    const updated = await this.prisma.bed.update({
+      where: { id: bedId },
+      data: { status },
+    });
+    await this.audit.log({
+      userId: actorId,
+      action: `BED_STATUS_${status}`,
+      entityType: 'bed',
+      entityId: bedId,
+    });
+    return updated;
+  }
+
+  async getAdmissionDetails(admissionId: string) {
+    const adm = await this.prisma.admission.findUnique({
+      where: { id: admissionId },
+      include: {
+        patient: true,
+        attendingDoc: { include: { staff: true, department: true } },
+        bedAllocations: {
+          orderBy: { allocatedAt: 'desc' },
+          include: { bed: { include: { ward: true } } },
+        },
+        vitalRecords: { orderBy: { recordedAt: 'desc' }, take: 30 },
+        nursingNotes: { orderBy: { recordedAt: 'desc' }, take: 30 },
+        marRecords: { orderBy: { administeredAt: 'desc' }, take: 30 },
+      },
+    });
+    if (!adm) throw new NotFoundException('Admission not found');
+    return adm;
   }
 
   async listAdmissions(status?: string) {
@@ -139,8 +186,65 @@ export class IpdService {
     });
   }
 
+  async recordVitals(
+    admissionId: string,
+    input: { temperature?: string; bloodPressure?: string; pulseRate?: number; respRate?: number; spo2?: number; notes?: string },
+    actorId: string,
+  ) {
+    const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
+    if (!adm || adm.status !== 'ADMITTED') throw new BadRequestException('Active admission not found');
+    return this.prisma.vitalRecord.create({
+      data: {
+        admissionId,
+        recordedById: actorId,
+        temperature: input.temperature || null,
+        bloodPressure: input.bloodPressure || null,
+        pulseRate: input.pulseRate ?? null,
+        respRate: input.respRate ?? null,
+        spo2: input.spo2 ?? null,
+        notes: input.notes || null,
+      },
+    });
+  }
+
+  async addNursingNote(admissionId: string, input: { shift?: string; note: string }, actorId: string) {
+    const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
+    if (!adm || adm.status !== 'ADMITTED') throw new BadRequestException('Active admission not found');
+    return this.prisma.nursingNote.create({
+      data: {
+        admissionId,
+        recordedById: actorId,
+        shift: input.shift || null,
+        note: input.note,
+      },
+    });
+  }
+
+  async recordMedicationAdministration(
+    admissionId: string,
+    input: { medicineName: string; dosage: string; route?: string; notes?: string },
+    actorId: string,
+  ) {
+    const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
+    if (!adm || adm.status !== 'ADMITTED') throw new BadRequestException('Active admission not found');
+    return this.prisma.medicationAdministration.create({
+      data: {
+        admissionId,
+        administeredBy: actorId,
+        medicineName: input.medicineName,
+        dosage: input.dosage,
+        route: input.route || null,
+        notes: input.notes || null,
+      },
+    });
+  }
+
   async transferBed(admissionId: string, newBedId: string, actorId: string, ipAddress?: string) {
     await this.prisma.$transaction(async (tx) => {
+      const adm = await tx.admission.findUnique({ where: { id: admissionId } });
+      if (!adm || adm.status !== 'ADMITTED') {
+        throw new BadRequestException('Only active admitted patients can be transferred');
+      }
       const targetBed = await tx.bed.findUnique({ where: { id: newBedId } });
       if (!targetBed || targetBed.status !== 'AVAILABLE') {
         throw new ConflictException('Target bed is not available');
@@ -181,43 +285,85 @@ export class IpdService {
     return { ok: true };
   }
 
-  async discharge(admissionId: string, dischargeSummary: string, actorId: string, ipAddress?: string) {
+  async discharge(admissionId: string, dischargeSummary: string, actor: AuthenticatedUser, ipAddress?: string) {
+    const canFinalizeDischarge = actor.roles.some((r) =>
+      ['DOCTOR', 'SUPER_ADMIN', 'HOSPITAL_MANAGER'].includes(r),
+    );
+    if (!canFinalizeDischarge) {
+      throw new ForbiddenException('Only authorized doctors or administrators can finalize discharge');
+    }
+
     const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
     if (!adm) throw new NotFoundException('Admission not found');
     if (adm.status === 'DISCHARGED') throw new BadRequestException('Patient already discharged');
 
+    const now = new Date();
+    const daysStayed = Math.max(1, Math.ceil((now.getTime() - adm.admittedAt.getTime()) / 86400000));
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const currentAlloc = await tx.bedAllocation.findFirst({
         where: { admissionId, isCurrent: true },
+        include: { bed: { include: { ward: true } } },
       });
       if (currentAlloc) {
         await tx.bedAllocation.update({
           where: { id: currentAlloc.id },
-          data: { isCurrent: false, releasedAt: new Date() },
+          data: { isCurrent: false, releasedAt: now },
         });
         await tx.bed.update({
           where: { id: currentAlloc.bedId },
           data: { status: 'AVAILABLE' },
         });
+
+        const dailyRate = Number(currentAlloc.bed.ward.dailyRate);
+        if (dailyRate > 0) {
+          const totalAmount = daysStayed * dailyRate;
+          await tx.invoice.create({
+            data: {
+              invoiceNumber: generateCode('INV'),
+              patientId: adm.patientId,
+              encounterId: adm.encounterId,
+              invoiceType: 'IPD',
+              subtotal: totalAmount,
+              discount: 0,
+              taxAmount: 0,
+              totalAmount,
+              paidAmount: 0,
+              status: 'ISSUED',
+              issuedById: actor.id,
+              items: {
+                create: [
+                  {
+                    description: `IPD Ward Charges (${currentAlloc.bed.ward.name} - ${daysStayed} day(s))`,
+                    itemType: 'WARD_BED',
+                    quantity: daysStayed,
+                    unitPrice: dailyRate,
+                    lineTotal: totalAmount,
+                  },
+                ],
+              },
+            },
+          });
+        }
       }
 
       await tx.encounter.update({
         where: { id: adm.encounterId },
-        data: { status: 'CLOSED', closedAt: new Date() },
+        data: { status: 'CLOSED', closedAt: now },
       });
 
       return tx.admission.update({
         where: { id: admissionId },
         data: {
           status: 'DISCHARGED',
-          dischargedAt: new Date(),
+          dischargedAt: now,
           dischargeSummary,
         },
       });
     });
 
     await this.audit.log({
-      userId: actorId,
+      userId: actor.id,
       action: 'IPD_DISCHARGED',
       entityType: 'admission',
       entityId: admissionId,
@@ -225,6 +371,24 @@ export class IpdService {
     });
 
     return updated;
+  }
+
+  async getAdmissionPdf(admissionId: string): Promise<{ buffer: Buffer; filename: string }> {
+    const adm = await this.prisma.admission.findUnique({
+      where: { id: admissionId },
+      include: {
+        patient: true,
+        attendingDoc: { include: { staff: true } },
+        bedAllocations: {
+          orderBy: { allocatedAt: 'desc' },
+          take: 1,
+          include: { bed: { include: { ward: true } } },
+        },
+      },
+    });
+    if (!adm) throw new NotFoundException('Admission not found');
+    const buffer = await this.pdf.generateAdmissionPdf(adm);
+    return { buffer, filename: `${adm.admissionNumber}_admission.pdf` };
   }
 
   async getDischargeSummaryPdf(admissionId: string): Promise<{ buffer: Buffer; filename: string }> {

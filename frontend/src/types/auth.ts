@@ -5,6 +5,7 @@ export interface AuthUser {
   email: string | null;
   roles: string[];
   permissions: string[];
+  mustChangePassword?: boolean;
 }
 
 export interface HospitalSettings {

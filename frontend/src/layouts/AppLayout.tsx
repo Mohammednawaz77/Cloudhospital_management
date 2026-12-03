@@ -21,6 +21,7 @@ import {
   Truck,
   UserCheck,
   UserCog,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -34,25 +35,60 @@ interface NavItem {
   permission?: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
+  RECEPTIONIST: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Register Patient', to: '/reception', icon: UserPlus, permission: 'reception:manage' },
+    { label: 'Patient Search', to: '/patients', icon: Users, permission: 'patients:read' },
+    { label: 'Appointments', to: '/appointments', icon: Calendar, permission: 'appointments:read' },
+  ],
+  DOCTOR: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'My Patients', to: '/patients', icon: Users, permission: 'patients:read' },
+    { label: 'Consultations', to: '/opd', icon: Activity, permission: 'opd:read' },
+    { label: 'Appointments', to: '/appointments', icon: Calendar, permission: 'appointments:read' },
+  ],
+  LAB_TECHNICIAN: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Lab Orders & Results', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
+  ],
+  LAB_ADMIN: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Result Verification', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
+    { label: 'Lab Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
+  ],
+  PHARMACIST: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Prescriptions & Dispensing', to: '/pharmacy', icon: Pill, permission: 'pharmacy:read' },
+  ],
+  INVENTORY_MANAGER: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Medicines', to: '/pharmacy', icon: Pill, permission: 'pharmacy:read' },
+    { label: 'Stock', to: '/inventory', icon: Package, permission: 'inventory:read' },
+    { label: 'Suppliers & Purchases', to: '/suppliers', icon: Truck, permission: 'suppliers:manage' },
+  ],
+  ACCOUNTANT: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Billing & Payments', to: '/billing', icon: CreditCard, permission: 'billing:read' },
+    { label: 'Accounts', to: '/accounts', icon: Wallet, permission: 'accounts:manage' },
+    { label: 'Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
+  ],
+  WARD_NURSE: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Assigned Patients', to: '/patients', icon: Users, permission: 'patients:read' },
+    { label: 'Wards, Beds & Vitals', to: '/ipd', icon: BedDouble, permission: 'ipd:read' },
+  ],
+  SUPER_ADMIN: [
+    { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'User Management', to: '/users', icon: UserCog, permission: 'users:manage' },
+    { label: 'Doctors & Staff', to: '/staff', icon: UserCheck, permission: 'staff:manage' },
+    { label: 'Departments', to: '/doctors', icon: Stethoscope, permission: 'doctors:read' },
+    { label: 'Hospital Settings', to: '/settings', icon: Settings, permission: 'settings:manage' },
+  ],
+};
+
+const FALLBACK_NAV: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
-  { label: 'Patients', to: '/patients', icon: Users, permission: 'patients:read' },
-  { label: 'Appointments', to: '/appointments', icon: Calendar, permission: 'appointments:read' },
-  { label: 'Reception', to: '/reception', icon: ClipboardList, permission: 'reception:manage' },
-  { label: 'OPD', to: '/opd', icon: Activity, permission: 'opd:read' },
-  { label: 'Doctors', to: '/doctors', icon: Stethoscope, permission: 'doctors:read' },
-  { label: 'IPD / Wards', to: '/ipd', icon: BedDouble, permission: 'ipd:read' },
-  { label: 'Laboratory', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
-  { label: 'Pharmacy', to: '/pharmacy', icon: Pill, permission: 'pharmacy:read' },
-  { label: 'Inventory', to: '/inventory', icon: Package, permission: 'inventory:read' },
-  { label: 'Suppliers', to: '/suppliers', icon: Truck, permission: 'suppliers:manage' },
-  { label: 'Billing', to: '/billing', icon: CreditCard, permission: 'billing:read' },
-  { label: 'Accounts', to: '/accounts', icon: Wallet, permission: 'accounts:manage' },
-  { label: 'Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
-  { label: 'Staff Management', to: '/staff', icon: UserCheck, permission: 'staff:manage' },
-  { label: 'User Management', to: '/users', icon: UserCog, permission: 'users:manage' },
-  { label: 'Audit Logs', to: '/audit-logs', icon: ShieldCheck, permission: 'audit:read' },
-  { label: 'Settings', to: '/settings', icon: Settings, permission: 'settings:manage' },
 ];
 
 export function AppLayout() {
@@ -60,7 +96,9 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const visibleNav = NAV_ITEMS.filter(
+  const primaryRole = user?.roles?.[0] || '';
+  const roleItems = ROLE_NAV_MENUS[primaryRole] || FALLBACK_NAV;
+  const visibleNav = roleItems.filter(
     (item) => !item.permission || hasPermission(item.permission),
   );
 
@@ -70,18 +108,18 @@ export function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-slate-50 print:block print:min-h-0 print:bg-white">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-slate-900/50 lg:hidden"
+          className="fixed inset-0 z-20 bg-slate-900/50 lg:hidden print:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-30 w-64 bg-navy-900 text-slate-100 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-30 w-64 bg-navy-900 text-slate-100 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 print:hidden ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -154,8 +192,8 @@ export function AppLayout() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between shrink-0">
+      <div className="flex-1 flex flex-col min-w-0 print:block">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between shrink-0 print:hidden">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -178,13 +216,19 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3 text-xs">
+            <NavLink
+              to="/change-password"
+              className="text-slate-500 hover:text-medical-600 font-medium"
+            >
+              Change Password
+            </NavLink>
             <span className="px-2.5 py-1 rounded-full bg-medical-50 text-medical-700 font-medium border border-medical-100">
               @{user?.username}
             </span>
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+        <main className="flex-1 p-4 lg:p-6 overflow-y-auto print:p-0 print:overflow-visible">
           <Outlet />
         </main>
       </div>

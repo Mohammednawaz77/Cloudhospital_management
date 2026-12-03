@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
+import { randomBytes } from 'crypto';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthService } from './auth.service';
@@ -24,6 +25,16 @@ import {
 const loginSchema = z.object({
   username: z.string().min(2).max(50),
   password: z.string().min(4).max(128),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(4).max(128),
+  newPassword: z.string().min(8).max(128),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(16).max(256),
+  newPassword: z.string().min(8).max(128),
 });
 
 type LoginDto = z.infer<typeof loginSchema>;
@@ -53,16 +64,46 @@ export class AuthController {
     const cookieName = this.config.get<string>('SESSION_COOKIE_NAME', 'ch_sid');
     const cookieSecure =
       this.config.get<string>('COOKIE_SECURE', 'false') === 'true';
+    const sameSite = this.config.get<'lax' | 'strict' | 'none'>(
+      'COOKIE_SAME_SITE',
+      cookieSecure ? 'none' : 'lax',
+    );
 
     res.cookie(cookieName, result.rawToken, {
       httpOnly: true,
       secure: cookieSecure,
-      sameSite: 'lax',
+      sameSite,
       expires: result.expiresAt,
       path: '/',
     });
 
-    return { user: result.user };
+    res.cookie('ch_csrf', result.csrfToken, {
+      httpOnly: false,
+      secure: cookieSecure,
+      sameSite,
+      expires: result.expiresAt,
+      path: '/',
+    });
+
+    return { user: result.user, csrfToken: result.csrfToken };
+  }
+
+  @Get('csrf')
+  getCsrfToken(@Res({ passthrough: true }) res: Response) {
+    const csrfToken = randomBytes(24).toString('hex');
+    const cookieSecure =
+      this.config.get<string>('COOKIE_SECURE', 'false') === 'true';
+    const sameSite = this.config.get<'lax' | 'strict' | 'none'>(
+      'COOKIE_SAME_SITE',
+      cookieSecure ? 'none' : 'lax',
+    );
+    res.cookie('ch_csrf', csrfToken, {
+      httpOnly: false,
+      secure: cookieSecure,
+      sameSite,
+      path: '/',
+    });
+    return { csrfToken };
   }
 
   @Post('logout')
@@ -76,13 +117,68 @@ export class AuthController {
     await this.authService.logout(user.sessionId, user.id, req.ip);
     const cookieName = this.config.get<string>('SESSION_COOKIE_NAME', 'ch_sid');
     res.clearCookie(cookieName, { path: '/' });
+    res.clearCookie('ch_csrf', { path: '/' });
     return { message: 'Logged out successfully' };
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  async changePassword(
+    @Body(new ZodValidationPipe(changePasswordSchema))
+    body: z.infer<typeof changePasswordSchema>,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.authService.changePassword(
+      user.id,
+      user.sessionId,
+      body.currentPassword,
+      body.newPassword,
+      req.ip,
+    );
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async resetPassword(
+    @Body(new ZodValidationPipe(resetPasswordSchema))
+    body: z.infer<typeof resetPasswordSchema>,
+    @Req() req: Request,
+  ) {
+    return this.authService.resetPasswordWithToken(
+      body.token,
+      body.newPassword,
+      req.ip,
+    );
   }
 
   @Get('me')
   @UseGuards(SessionAuthGuard)
-  async me(@CurrentUser() user: AuthenticatedUser) {
+  async me(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    let csrfToken = req.cookies?.['ch_csrf'];
+    if (!csrfToken) {
+      csrfToken = randomBytes(24).toString('hex');
+      const cookieSecure =
+        this.config.get<string>('COOKIE_SECURE', 'false') === 'true';
+      const sameSite = this.config.get<'lax' | 'strict' | 'none'>(
+        'COOKIE_SAME_SITE',
+        cookieSecure ? 'none' : 'lax',
+      );
+      res.cookie('ch_csrf', csrfToken, {
+        httpOnly: false,
+        secure: cookieSecure,
+        sameSite,
+        path: '/',
+      });
+    }
     return {
+      csrfToken,
       user: {
         id: user.id,
         username: user.username,
@@ -90,6 +186,7 @@ export class AuthController {
         email: user.email,
         roles: user.roles,
         permissions: user.permissions,
+        mustChangePassword: user.mustChangePassword,
       },
     };
   }

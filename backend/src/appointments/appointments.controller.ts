@@ -8,9 +8,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AppointmentsService } from './appointments.service';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
@@ -26,10 +27,24 @@ const createApptSchema = z.object({
   scheduledAt: z.string(),
   reason: z.string().optional(),
   notes: z.string().optional(),
+  createInvoice: z.boolean().optional(),
+  paymentMethodId: z.string().uuid().optional(),
+  amountPaid: z.coerce.number().min(0).optional(),
+  discount: z.coerce.number().min(0).optional(),
+  otherCharges: z.coerce.number().min(0).optional(),
+  referenceNo: z.string().optional(),
 });
 
 const updateStatusSchema = z.object({
-  status: z.enum(['SCHEDULED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'RESCHEDULED']),
+  status: z.enum([
+    'SCHEDULED',
+    'CHECKED_IN',
+    'IN_CONSULTATION',
+    'COMPLETED',
+    'CANCELLED',
+    'NO_SHOW',
+    'RESCHEDULED',
+  ]),
   scheduledAt: z.string().optional(),
 });
 
@@ -41,11 +56,33 @@ export class AppointmentsController {
   @Get()
   @RequirePermissions('appointments:read')
   async list(
+    @CurrentUser() actor: AuthenticatedUser,
     @Query('date') date?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
   ) {
-    return this.appointmentsService.list(date, status, search);
+    return this.appointmentsService.list(date, status, search, actor);
+  }
+
+  @Get('availability')
+  @RequirePermissions('appointments:read')
+  async checkAvailability(
+    @Query('doctorId', ParseUUIDPipe) doctorId: string,
+    @Query('date') date?: string,
+  ) {
+    return this.appointmentsService.getDoctorAvailability(doctorId, date);
+  }
+
+  @Get(':id/receipt.pdf')
+  @RequirePermissions('appointments:read')
+  async downloadReceiptPdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.appointmentsService.getAppointmentReceiptPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
   }
 
   @Post()

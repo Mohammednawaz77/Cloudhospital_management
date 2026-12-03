@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { Request } from 'express';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Request, Response } from 'express';
 import { z } from 'zod';
 import { OpdService } from './opd.service';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
@@ -12,15 +12,34 @@ const walkInSchema = z.object({
   patientId: z.string().uuid(),
 });
 
+const receptionVisitSchema = z.object({
+  patientId: z.string().uuid().optional(),
+  firstName: z.string().min(1).max(80).optional(),
+  lastName: z.string().max(80).optional(),
+  ageYears: z.coerce.number().int().min(0).max(130).optional(),
+  dateOfBirth: z.string().optional(),
+  gender: z.enum(['Male', 'Female', 'Other']).optional(),
+  phone: z.string().min(5).max(30).optional(),
+  address: z.string().optional(),
+  city: z.string().max(80).optional(),
+  confirmDuplicate: z.boolean().optional(),
+  doctorId: z.string().uuid(),
+  consultationFee: z.coerce.number().min(0).optional(),
+  amountPaid: z.coerce.number().min(0).optional(),
+  paymentMethodId: z.string().uuid().optional(),
+});
+
 const consultationSchema = z.object({
   encounterId: z.string().uuid(),
   patientId: z.string().uuid(),
   doctorId: z.string().uuid(),
   chiefComplaint: z.string().min(2),
   observations: z.string().optional(),
+  vitalsJson: z.record(z.union([z.string(), z.number()])).optional(),
   diagnosis: z.string().optional(),
   treatmentPlan: z.string().optional(),
   followUpDate: z.string().optional(),
+  prescriptionNotes: z.string().optional(),
   prescriptionItems: z
     .array(
       z.object({
@@ -44,8 +63,14 @@ export class OpdController {
 
   @Get('queue')
   @RequirePermissions('opd:read')
-  async getQueue() {
-    return this.opdService.getQueue();
+  async getQueue(@CurrentUser() actor: AuthenticatedUser) {
+    return this.opdService.getQueue(actor);
+  }
+
+  @Get('reception-queue')
+  @RequirePermissions('reception:manage')
+  async getReceptionQueue(@CurrentUser() actor: AuthenticatedUser) {
+    return this.opdService.getQueue(actor);
   }
 
   @Post('encounters')
@@ -58,10 +83,20 @@ export class OpdController {
     return this.opdService.createWalkInEncounter(body.patientId, actor.id, req.ip);
   }
 
+  @Post('reception-visit')
+  @RequirePermissions('reception:manage')
+  async createReceptionVisit(
+    @Body(new ZodValidationPipe(receptionVisitSchema)) body: z.infer<typeof receptionVisitSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.opdService.createReceptionVisit(body, actor.id, req.ip);
+  }
+
   @Get('consultations')
   @RequirePermissions('opd:read')
-  async listConsultations() {
-    return this.opdService.listConsultations();
+  async listConsultations(@CurrentUser() actor: AuthenticatedUser) {
+    return this.opdService.listConsultations(actor);
   }
 
   @Post('consultations')
@@ -71,6 +106,19 @@ export class OpdController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.opdService.createConsultation(body, actor.id, req.ip);
+    return this.opdService.createConsultation(body, actor, req.ip);
+  }
+
+  @Get('prescriptions/:id/pdf')
+  @RequirePermissions('opd:read')
+  async downloadPrescriptionPdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.opdService.getPrescriptionPdf(id, actor);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
   }
 }

@@ -28,6 +28,7 @@ const createUserSchema = z.object({
   phone: z.string().max(30).optional(),
   password: z.string().min(8).max(128),
   roleCode: z.string().min(2).max(50),
+  mustChangePassword: z.boolean().optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -77,5 +78,37 @@ export class UsersController {
       actor.id,
       req.ip,
     );
+  }
+
+  @Post(':id/reset-password')
+  @RequirePermissions('users:manage')
+  async resetPassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.issuePasswordResetToken(id, actor.id, req.ip);
+  }
+
+  @Get(':id/sessions')
+  @RequirePermissions('users:manage')
+  async listSessions(@Param('id', ParseUUIDPipe) id: string) {
+    return this.usersService.listUserSessions(id);
+  }
+
+  @Post(':id/revoke-sessions')
+  @RequirePermissions('users:manage')
+  async revokeSessions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.revokeUserSessions(id, actor.id, req.ip);
+  }
+
+  @Get(':id/activity')
+  @RequirePermissions('users:manage')
+  async getActivity(@Param('id', ParseUUIDPipe) id: string) {
+    return this.usersService.getUserActivity(id);
   }
 }

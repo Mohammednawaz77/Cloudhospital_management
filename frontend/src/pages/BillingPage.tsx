@@ -92,6 +92,20 @@ export function BillingPage() {
     }
   };
 
+  const handleVoid = async (inv: Invoice) => {
+    const reason = window.prompt(`Enter reason to void ${inv.invoiceNumber}:`);
+    if (!reason) return;
+    try {
+      await apiFetch(`/billing/invoices/${inv.id}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Void failed');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -132,7 +146,7 @@ export function BillingPage() {
               <th className="px-4 py-3">Invoice No</th>
               <th className="px-4 py-3">Patient</th>
               <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Total / Paid</th>
+              <th className="px-4 py-3">Total / Paid / Balance</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Actions & PDFs</th>
             </tr>
@@ -143,10 +157,16 @@ export function BillingPage() {
                 <td className="px-4 py-3 font-mono text-xs font-semibold text-medical-700">{inv.invoiceNumber}</td>
                 <td className="px-4 py-3 font-medium">{inv.patient.firstName} {inv.patient.lastName}</td>
                 <td className="px-4 py-3 text-xs">{inv.invoiceType}</td>
-                <td className="px-4 py-3">{hospital.currencySymbol}{inv.totalAmount} / <span className="text-emerald-700 font-semibold">{hospital.currencySymbol}{inv.paidAmount}</span></td>
+                <td className="px-4 py-3">
+                  {hospital.currencySymbol}{inv.totalAmount} /{' '}
+                  <span className="text-emerald-700 font-semibold">{hospital.currencySymbol}{inv.paidAmount}</span> /{' '}
+                  <span className="text-amber-700 font-semibold">
+                    {hospital.currencySymbol}{(Number(inv.totalAmount) - Number(inv.paidAmount)).toFixed(2)}
+                  </span>
+                </td>
                 <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full text-xs bg-slate-100">{inv.status}</span></td>
                 <td className="px-4 py-3 text-right space-x-1">
-                  {inv.status !== 'PAID' && hasPermission('billing:write') && (
+                  {inv.status !== 'PAID' && inv.status !== 'VOID' && hasPermission('billing:write') && (
                     <button onClick={() => handlePay(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-700 text-xs font-medium">
                       <CreditCard className="w-3.5 h-3.5" /> Pay
                     </button>
@@ -154,6 +174,11 @@ export function BillingPage() {
                   {Number(inv.paidAmount) > 0 && hasPermission('billing:refund') && (
                     <button onClick={() => handleRefund(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-50 text-red-700 text-xs font-medium">
                       <RotateCcw className="w-3.5 h-3.5" /> Refund
+                    </button>
+                  )}
+                  {Number(inv.paidAmount) === 0 && inv.status !== 'VOID' && hasPermission('billing:refund') && (
+                    <button onClick={() => handleVoid(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 text-xs font-medium">
+                      Void
                     </button>
                   )}
                   <a href={`/api/v1/billing/invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium">

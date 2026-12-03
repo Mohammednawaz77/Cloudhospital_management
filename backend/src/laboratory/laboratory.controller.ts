@@ -84,8 +84,21 @@ export class LaboratoryController {
 
   @Get('orders')
   @RequirePermissions('lab:catalog_read')
-  async listOrders(@Query('status') status?: string) {
-    return this.labService.listOrders(status);
+  async listOrders(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('status') status?: string,
+  ) {
+    return this.labService.listOrders(status, actor);
+  }
+
+  @Patch('orders/:id/cancel')
+  @RequirePermissions('lab:order_create')
+  async cancelOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.labService.cancelOrder(id, actor.id, req.ip);
   }
 
   @Post('orders')
@@ -136,13 +149,17 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.labService.verifyResult(id, body.decision, body.comments, actor.id, req.ip);
+    return this.labService.verifyResult(id, body.decision, body.comments, actor, req.ip);
   }
 
   @Get('orders/:id/report.pdf')
   @RequirePermissions('lab:catalog_read')
-  async downloadReport(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.labService.getOrderReportPdf(id);
+  async downloadReport(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.labService.getOrderReportPdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

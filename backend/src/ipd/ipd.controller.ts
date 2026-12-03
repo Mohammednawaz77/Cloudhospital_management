@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { IpdService } from './ipd.service';
@@ -19,6 +19,33 @@ const wardSchema = z.object({
 const bedSchema = z.object({
   wardId: z.string().uuid(),
   bedNumber: z.string().min(1).max(30),
+  roomNumber: z.string().max(30).optional(),
+  bedCategory: z.string().max(40).optional(),
+});
+
+const bedStatusSchema = z.object({
+  status: z.enum(['AVAILABLE', 'RESERVED', 'MAINTENANCE']),
+});
+
+const vitalsSchema = z.object({
+  temperature: z.string().max(20).optional(),
+  bloodPressure: z.string().max(20).optional(),
+  pulseRate: z.coerce.number().int().optional(),
+  respRate: z.coerce.number().int().optional(),
+  spo2: z.coerce.number().int().optional(),
+  notes: z.string().optional(),
+});
+
+const nursingNoteSchema = z.object({
+  shift: z.string().max(30).optional(),
+  note: z.string().min(2),
+});
+
+const marSchema = z.object({
+  medicineName: z.string().min(1).max(150),
+  dosage: z.string().min(1).max(80),
+  route: z.string().max(40).optional(),
+  notes: z.string().optional(),
 });
 
 const admitSchema = z.object({
@@ -64,10 +91,26 @@ export class IpdController {
     return this.ipdService.createBed(body);
   }
 
+  @Patch('beds/:id/status')
+  @RequirePermissions('ipd:write')
+  async updateBedStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(bedStatusSchema)) body: z.infer<typeof bedStatusSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.ipdService.updateBedStatus(id, body.status, actor.id);
+  }
+
   @Get('admissions')
   @RequirePermissions('ipd:read')
   async listAdmissions(@Query('status') status?: string) {
     return this.ipdService.listAdmissions(status);
+  }
+
+  @Get('admissions/:id')
+  @RequirePermissions('ipd:read')
+  async getAdmission(@Param('id', ParseUUIDPipe) id: string) {
+    return this.ipdService.getAdmissionDetails(id);
   }
 
   @Post('admissions')
@@ -101,6 +144,36 @@ export class IpdController {
     return this.ipdService.transferBed(id, body.newBedId, actor.id, req.ip);
   }
 
+  @Post('admissions/:id/vitals')
+  @RequirePermissions('ipd:write')
+  async recordVitals(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(vitalsSchema)) body: z.infer<typeof vitalsSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.ipdService.recordVitals(id, body, actor.id);
+  }
+
+  @Post('admissions/:id/nursing-notes')
+  @RequirePermissions('ipd:write')
+  async addNursingNote(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(nursingNoteSchema)) body: z.infer<typeof nursingNoteSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.ipdService.addNursingNote(id, body, actor.id);
+  }
+
+  @Post('admissions/:id/mar')
+  @RequirePermissions('ipd:write')
+  async recordMar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(marSchema)) body: z.infer<typeof marSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.ipdService.recordMedicationAdministration(id, body, actor.id);
+  }
+
   @Post('admissions/:id/discharge')
   @RequirePermissions('ipd:write')
   async discharge(
@@ -109,7 +182,16 @@ export class IpdController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.ipdService.discharge(id, body.dischargeSummary, actor.id, req.ip);
+    return this.ipdService.discharge(id, body.dischargeSummary, actor, req.ip);
+  }
+
+  @Get('admissions/:id/admission.pdf')
+  @RequirePermissions('ipd:read')
+  async downloadAdmissionPdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.ipdService.getAdmissionPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
   }
 
   @Get('admissions/:id/discharge-summary.pdf')

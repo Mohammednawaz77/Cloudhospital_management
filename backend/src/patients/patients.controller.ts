@@ -47,14 +47,22 @@ export class PatientsController {
 
   @Get()
   @RequirePermissions('patients:read')
-  async list(@Query('search') search?: string, @Query('gender') gender?: string) {
-    return this.patientsService.list(search, gender);
+  async list(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('search') search?: string,
+    @Query('gender') gender?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.patientsService.list(search, gender, actor, limit ? Number(limit) : undefined);
   }
 
   @Get(':id')
   @RequirePermissions('patients:read')
-  async getById(@Param('id', ParseUUIDPipe) id: string) {
-    return this.patientsService.getById(id);
+  async getById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.patientsService.getById(id, actor);
   }
 
   @Post()

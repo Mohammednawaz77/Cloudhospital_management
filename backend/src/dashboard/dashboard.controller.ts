@@ -3,6 +3,10 @@ import { DashboardService } from './dashboard.service';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
 
 @Controller('dashboard')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
@@ -11,7 +15,10 @@ export class DashboardController {
 
   @Get('summary')
   @RequirePermissions('dashboard:read')
-  async getSummary(@Query('date') date?: string) {
-    return this.dashboardService.getSummary(date);
+  async getSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('date') date?: string,
+  ) {
+    return this.dashboardService.getRoleDashboard(user, date);
   }
 }

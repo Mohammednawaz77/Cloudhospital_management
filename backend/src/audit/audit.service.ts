@@ -11,18 +11,32 @@ export interface AuditEntryInput {
   ipAddress?: string;
 }
 
+const SENSITIVE_KEYS = /password|token|secret|cookie|authorization/i;
+
+function sanitizeMetadata(
+  meta?: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  if (!meta) return undefined;
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(meta)) {
+    clean[k] = SENSITIVE_KEYS.test(k) ? '[REDACTED]' : v;
+  }
+  return clean;
+}
+
 @Injectable()
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   async log(entry: AuditEntryInput): Promise<void> {
+    const cleanMeta = sanitizeMetadata(entry.metadata);
     await this.prisma.auditLog.create({
       data: {
         userId: entry.userId ?? null,
         action: entry.action,
         entityType: entry.entityType,
         entityId: entry.entityId ?? null,
-        metadata: (entry.metadata as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+        metadata: (cleanMeta as Prisma.InputJsonValue) ?? Prisma.JsonNull,
         ipAddress: entry.ipAddress ?? null,
       },
     });

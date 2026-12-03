@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { generateCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
 export class PatientsService {
@@ -11,9 +12,42 @@ export class PatientsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(search?: string, gender?: string) {
+  private isDoctorOnly(actor?: AuthenticatedUser): boolean {
+    if (!actor) return false;
+    return (
+      actor.roles.includes('DOCTOR') &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('HOSPITAL_MANAGER') &&
+      !actor.roles.includes('RECEPTIONIST')
+    );
+  }
+
+  private async getDoctorIdForUser(userId: string): Promise<string | null> {
+    const doc = await this.prisma.doctor.findFirst({
+      where: { staff: { userId } },
+      select: { id: true },
+    });
+    return doc?.id ?? null;
+  }
+
+  async list(search?: string, gender?: string, actor?: AuthenticatedUser, limit?: number) {
     const where: Prisma.PatientWhereInput = { deletedAt: null };
     if (gender) where.gender = gender;
+
+    if (this.isDoctorOnly(actor) && actor) {
+      const doctorId = await this.getDoctorIdForUser(actor.id);
+      if (!doctorId) return [];
+      where.AND = [
+        {
+          OR: [
+            { appointments: { some: { doctorId } } },
+            { consultations: { some: { doctorId } } },
+            { admissions: { some: { attendingDocId: doctorId } } },
+          ],
+        },
+      ];
+    }
+
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
@@ -21,60 +55,137 @@ export class PatientsService {
         { firstName: { contains: q, mode: 'insensitive' } },
         { lastName: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
       ];
     }
 
+    const take = Math.min(Math.max(limit || 50, 1), 100);
     return this.prisma.patient.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take,
+      select: {
+        id: true,
+        patientCode: true,
+        firstName: true,
+        lastName: true,
+        gender: true,
+        ageYears: true,
+        bloodGroup: true,
+        phone: true,
+        email: true,
+        city: true,
+        createdAt: true,
+      },
     });
   }
 
-  async getById(id: string) {
+  async getById(id: string, actor?: AuthenticatedUser) {
+    if (this.isDoctorOnly(actor) && actor) {
+      const doctorId = await this.getDoctorIdForUser(actor.id);
+      if (!doctorId) {
+        throw new ForbiddenException('Doctor profile not linked');
+      }
+      const assigned = await this.prisma.patient.findFirst({
+        where: {
+          id,
+          deletedAt: null,
+          OR: [
+            { appointments: { some: { doctorId } } },
+            { consultations: { some: { doctorId } } },
+            { admissions: { some: { attendingDocId: doctorId } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (!assigned) {
+        throw new ForbiddenException('You are not authorized to access this patient record');
+      }
+    }
+
+    const canSeeClinical =
+      !actor ||
+      actor.roles.some((r) =>
+        ['SUPER_ADMIN', 'HOSPITAL_MANAGER', 'DOCTOR', 'WARD_NURSE'].includes(r),
+      );
+    const canSeeLabs =
+      !actor ||
+      canSeeClinical ||
+      actor.roles.some((r) => ['LAB_TECHNICIAN', 'LAB_ADMIN'].includes(r));
+    const canSeeRx =
+      !actor || canSeeClinical || actor.roles.includes('PHARMACIST');
+    const canSeeBilling =
+      !actor ||
+      actor.permissions.includes('billing:read') ||
+      actor.roles.includes('SUPER_ADMIN');
+
     const patient = await this.prisma.patient.findFirst({
       where: { id, deletedAt: null },
       include: {
         appointments: {
           orderBy: { scheduledAt: 'desc' },
-          take: 20,
+          take: 25,
           include: {
             doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
             department: { select: { name: true } },
           },
         },
-        consultations: {
-          orderBy: { consultationDate: 'desc' },
-          take: 20,
-          include: {
-            doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
-          },
+        encounters: {
+          orderBy: { startedAt: 'desc' },
+          take: 25,
         },
+        consultations: canSeeClinical
+          ? {
+              orderBy: { consultationDate: 'desc' },
+              take: 25,
+              include: {
+                doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
+              },
+            }
+          : false,
         admissions: {
           orderBy: { admittedAt: 'desc' },
-          take: 20,
+          take: 25,
           include: {
+            attendingDoc: { include: { staff: { select: { firstName: true, lastName: true } } } },
             bedAllocations: { include: { bed: { include: { ward: true } } } },
           },
         },
-        labOrders: {
-          orderBy: { orderedAt: 'desc' },
-          take: 20,
-          include: { items: { include: { labTest: true, results: true } } },
-        },
-        prescriptions: {
-          orderBy: { createdAt: 'desc' },
-          take: 20,
-          include: { items: true },
-        },
-        invoices: {
-          orderBy: { issuedAt: 'desc' },
-          take: 20,
-          include: { payments: true },
-        },
+        labOrders: canSeeLabs
+          ? {
+              orderBy: { orderedAt: 'desc' },
+              take: 25,
+              include: { items: { include: { labTest: true, results: true } } },
+            }
+          : false,
+        prescriptions: canSeeRx
+          ? {
+              orderBy: { createdAt: 'desc' },
+              take: 25,
+              include: {
+                items: true,
+                consultation: {
+                  include: {
+                    doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
+                  },
+                },
+              },
+            }
+          : false,
+        invoices: canSeeBilling
+          ? {
+              orderBy: { issuedAt: 'desc' },
+              take: 25,
+              include: { payments: true, refunds: true },
+            }
+          : false,
       },
     });
     if (!patient) throw new NotFoundException('Patient not found');
+
+    if (!canSeeClinical) {
+      return { ...patient, allergies: null, medicalHistory: null };
+    }
     return patient;
   }
 
@@ -101,11 +212,23 @@ export class PatientsService {
     ipAddress?: string,
   ) {
     if (!input.confirmDuplicate) {
+      const dupOr: Prisma.PatientWhereInput[] = [
+        {
+          phone: input.phone.trim(),
+          firstName: { equals: input.firstName.trim(), mode: 'insensitive' },
+        },
+        {
+          phone: input.phone.trim(),
+          lastName: { equals: input.lastName.trim(), mode: 'insensitive' },
+        },
+      ];
+      if (input.email && input.email.trim()) {
+        dupOr.push({ email: { equals: input.email.trim(), mode: 'insensitive' } });
+      }
       const potentialDup = await this.prisma.patient.findFirst({
         where: {
           deletedAt: null,
-          phone: input.phone.trim(),
-          firstName: { equals: input.firstName.trim(), mode: 'insensitive' },
+          OR: dupOr,
         },
       });
       if (potentialDup) {
@@ -163,11 +286,15 @@ export class PatientsService {
       lastName: string;
       gender: string;
       ageYears: number;
+      dateOfBirth: string;
       bloodGroup: string;
       phone: string;
+      alternatePhone: string;
       email: string;
       address: string;
       city: string;
+      emergencyContact: string;
+      emergencyPhone: string;
       allergies: string;
       medicalHistory: string;
     }>,
@@ -177,9 +304,15 @@ export class PatientsService {
     const existing = await this.prisma.patient.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundException('Patient not found');
 
+    const { dateOfBirth, ...rest } = input;
+    const data: Prisma.PatientUpdateInput = {
+      ...rest,
+      ...(dateOfBirth ? { dateOfBirth: new Date(dateOfBirth) } : {}),
+    };
+
     const updated = await this.prisma.patient.update({
       where: { id },
-      data: input,
+      data,
     });
 
     await this.audit.log({

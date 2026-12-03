@@ -72,6 +72,25 @@ export class PharmacyService {
     return med;
   }
 
+  async listActivePrescriptions() {
+    return this.prisma.prescription.findMany({
+      where: { status: 'ACTIVE' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: {
+        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true } },
+        consultation: {
+          include: {
+            doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
+          },
+        },
+        items: {
+          include: { medicine: { select: { id: true, brandName: true, code: true } } },
+        },
+      },
+    });
+  }
+
   async listSales() {
     return this.prisma.pharmacySale.findMany({
       orderBy: { soldAt: 'desc' },
@@ -87,6 +106,7 @@ export class PharmacyService {
   async createSale(
     input: {
       patientId?: string;
+      prescriptionId?: string;
       customerName?: string;
       discount?: number;
       items: Array<{ medicineId: string; quantity: number }>;
@@ -98,6 +118,16 @@ export class PharmacyService {
     today.setHours(0, 0, 0, 0);
 
     const sale = await this.prisma.$transaction(async (tx) => {
+      let resolvedPatientId = input.patientId || null;
+      if (input.prescriptionId) {
+        const rx = await tx.prescription.findUnique({ where: { id: input.prescriptionId } });
+        if (!rx) throw new NotFoundException('Prescription not found');
+        if (rx.status !== 'ACTIVE') {
+          throw new BadRequestException('Prescription has already been dispensed or closed');
+        }
+        resolvedPatientId = rx.patientId;
+      }
+
       let subtotal = 0;
       let taxTotal = 0;
       const saleItemsData: Array<{
@@ -168,7 +198,8 @@ export class PharmacyService {
       const createdSale = await tx.pharmacySale.create({
         data: {
           saleNumber: generateCode('PHM'),
-          patientId: input.patientId || null,
+          patientId: resolvedPatientId,
+          prescriptionId: input.prescriptionId || null,
           customerName: input.customerName || null,
           subtotal,
           taxAmount: taxTotal,
@@ -206,11 +237,18 @@ export class PharmacyService {
         });
       }
 
-      if (input.patientId) {
+      if (input.prescriptionId) {
+        await tx.prescription.update({
+          where: { id: input.prescriptionId },
+          data: { status: 'DISPENSED' },
+        });
+      }
+
+      if (resolvedPatientId) {
         await tx.invoice.create({
           data: {
             invoiceNumber: generateCode('INV'),
-            patientId: input.patientId,
+            patientId: resolvedPatientId,
             invoiceType: 'PHARMACY',
             subtotal,
             discount,
@@ -245,6 +283,72 @@ export class PharmacyService {
     });
 
     return sale;
+  }
+
+  async returnSale(
+    saleId: string,
+    reason: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const sale = await this.prisma.pharmacySale.findUnique({
+      where: { id: saleId },
+      include: { items: true },
+    });
+    if (!sale) throw new NotFoundException('Pharmacy sale not found');
+    if (sale.status === 'RETURNED') {
+      throw new BadRequestException('Sale has already been returned');
+    }
+
+    const ret = await this.prisma.$transaction(async (tx) => {
+      const salesReturn = await tx.salesReturn.create({
+        data: {
+          pharmacySaleId: sale.id,
+          returnNumber: generateCode('RET'),
+          reason,
+          refundAmount: sale.totalAmount,
+          processedById: actorId,
+        },
+      });
+
+      for (const item of sale.items) {
+        const updatedBatch = await tx.medicineBatch.update({
+          where: { id: item.batchId },
+          data: { quantityOnHand: { increment: item.quantity } },
+        });
+        await tx.stockMovement.create({
+          data: {
+            medicineId: item.medicineId,
+            batchId: item.batchId,
+            movementType: 'RETURN',
+            quantityDelta: item.quantity,
+            balanceAfter: updatedBatch.quantityOnHand,
+            referenceType: 'SALES_RETURN',
+            referenceId: salesReturn.id,
+            performedById: actorId,
+            notes: reason,
+          },
+        });
+      }
+
+      await tx.pharmacySale.update({
+        where: { id: sale.id },
+        data: { status: 'RETURNED' },
+      });
+
+      return salesReturn;
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'PHARMACY_SALE_RETURNED',
+      entityType: 'sales_return',
+      entityId: ret.id,
+      metadata: { reason, saleId },
+      ipAddress,
+    });
+
+    return ret;
   }
 
   async getSaleInvoicePdf(saleId: string): Promise<{ buffer: Buffer; filename: string }> {

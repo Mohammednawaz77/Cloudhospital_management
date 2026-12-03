@@ -1,8 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
 export class LaboratoryService {
@@ -70,9 +72,20 @@ export class LaboratoryService {
     return test;
   }
 
-  async listOrders(status?: string) {
+  async listOrders(status?: string, actor?: AuthenticatedUser) {
+    const where: Prisma.LabOrderWhereInput = status ? { status } : {};
+    if (
+      actor &&
+      actor.roles.includes('DOCTOR') &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('LAB_ADMIN') &&
+      !actor.roles.includes('LAB_TECHNICIAN')
+    ) {
+      where.orderedById = actor.id;
+    }
+
     return this.prisma.labOrder.findMany({
-      where: status ? { status } : {},
+      where,
       orderBy: { orderedAt: 'desc' },
       take: 100,
       include: {
@@ -132,6 +145,28 @@ export class LaboratoryService {
     return order;
   }
 
+  async cancelOrder(orderId: string, actorId: string, ipAddress?: string) {
+    const order = await this.prisma.labOrder.findUnique({ where: { id: orderId } });
+    if (!order) throw new NotFoundException('Lab order not found');
+    if (!['ORDERED', 'SAMPLE_PENDING'].includes(order.status)) {
+      throw new BadRequestException('Only uncollected orders can be cancelled');
+    }
+
+    const updated = await this.prisma.labOrder.update({
+      where: { id: orderId },
+      data: { status: 'CANCELLED' },
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'LAB_ORDER_CANCELLED',
+      entityType: 'lab_order',
+      entityId: orderId,
+      ipAddress,
+    });
+    return updated;
+  }
+
   async collectSample(labOrderId: string, sampleType: string, actorId: string, ipAddress?: string) {
     const order = await this.prisma.labOrder.findUnique({ where: { id: labOrderId } });
     if (!order) throw new NotFoundException('Lab order not found');
@@ -164,9 +199,23 @@ export class LaboratoryService {
   }
 
   async updateSampleStatus(sampleId: string, status: string, rejectionReason: string | undefined, actorId: string) {
-    const sample = await this.prisma.labSample.update({
-      where: { id: sampleId },
-      data: { status, rejectionReason: rejectionReason || null },
+    const sample = await this.prisma.$transaction(async (tx) => {
+      const s = await tx.labSample.update({
+        where: { id: sampleId },
+        data: { status, rejectionReason: rejectionReason || null },
+      });
+      if (status === 'PROCESSING') {
+        await tx.labOrder.update({
+          where: { id: s.labOrderId },
+          data: { status: 'PROCESSING' },
+        });
+      } else if (status === 'REJECTED') {
+        await tx.labOrder.update({
+          where: { id: s.labOrderId },
+          data: { status: 'REJECTED' },
+        });
+      }
+      return s;
     });
     await this.audit.log({
       userId: actorId,
@@ -208,7 +257,7 @@ export class LaboratoryService {
         data: {
           labOrderItemId: item.id,
           enteredById: actorId,
-          status: input.submit ? 'SUBMITTED' : 'DRAFT',
+          status: input.submit ? 'PENDING_VERIFICATION' : 'DRAFT',
           technicianNotes: input.technicianNotes || null,
           version: (latest?.version ?? 0) + 1,
           submittedAt: input.submit ? new Date() : null,
@@ -236,12 +285,12 @@ export class LaboratoryService {
 
       await tx.labOrderItem.update({
         where: { id: item.id },
-        data: { status: input.submit ? 'SUBMITTED' : 'IN_PROGRESS' },
+        data: { status: input.submit ? 'PENDING_VERIFICATION' : 'RESULT_ENTERED' },
       });
 
       await tx.labOrder.update({
         where: { id: item.labOrderId },
-        data: { status: 'IN_PROGRESS' },
+        data: { status: input.submit ? 'PENDING_VERIFICATION' : 'PROCESSING' },
       });
 
       return res;
@@ -262,7 +311,7 @@ export class LaboratoryService {
     labResultId: string,
     decision: 'APPROVED' | 'REJECTED',
     comments: string | undefined,
-    actorId: string,
+    actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
     const res = await this.prisma.labResult.findUnique({
@@ -271,17 +320,21 @@ export class LaboratoryService {
     });
     if (!res) throw new NotFoundException('Lab result not found');
 
+    if (res.enteredById === actor.id && !actor.roles.includes('SUPER_ADMIN')) {
+      throw new ForbiddenException('You cannot verify laboratory results that you entered');
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.labVerification.create({
         data: {
           labResultId,
-          verifiedById: actorId,
+          verifiedById: actor.id,
           decision,
           comments: comments || null,
         },
       });
 
-      const nextStatus = decision === 'APPROVED' ? 'VERIFIED' : 'DRAFT';
+      const nextStatus = decision === 'APPROVED' ? 'VERIFIED' : 'REJECTED';
       const upd = await tx.labResult.update({
         where: { id: labResultId },
         data: { status: nextStatus },
@@ -289,35 +342,43 @@ export class LaboratoryService {
 
       await tx.labOrderItem.update({
         where: { id: res.labOrderItemId },
-        data: { status: decision === 'APPROVED' ? 'VERIFIED' : 'IN_PROGRESS' },
+        data: { status: decision === 'APPROVED' ? 'VERIFIED' : 'REJECTED' },
       });
 
       const siblingItems = await tx.labOrderItem.findMany({
         where: { labOrderId: res.labOrderItem.labOrderId },
       });
       const allVerified = siblingItems.every((i) => i.status === 'VERIFIED');
-      if (allVerified) {
-        await tx.labOrder.update({
-          where: { id: res.labOrderItem.labOrderId },
-          data: { status: 'COMPLETED' },
-        });
-      }
+      await tx.labOrder.update({
+        where: { id: res.labOrderItem.labOrderId },
+        data: {
+          status: allVerified
+            ? 'VERIFIED'
+            : decision === 'REJECTED'
+              ? 'REJECTED'
+              : 'PENDING_VERIFICATION',
+        },
+      });
 
       return upd;
     });
 
     await this.audit.log({
-      userId: actorId,
+      userId: actor.id,
       action: `LAB_RESULT_${decision}`,
       entityType: 'lab_result',
       entityId: labResultId,
+      metadata: comments ? { comments } : undefined,
       ipAddress,
     });
 
     return updated;
   }
 
-  async getOrderReportPdf(orderId: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getOrderReportPdf(
+    orderId: string,
+    actor?: AuthenticatedUser,
+  ): Promise<{ buffer: Buffer; filename: string }> {
     const order = await this.prisma.labOrder.findUnique({
       where: { id: orderId },
       include: {
@@ -338,6 +399,21 @@ export class LaboratoryService {
       },
     });
     if (!order) throw new NotFoundException('Lab order not found');
+
+    const isDoctorOnly =
+      actor &&
+      actor.roles.includes('DOCTOR') &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('LAB_ADMIN');
+    if (isDoctorOnly) {
+      if (order.orderedById !== actor.id) {
+        throw new ForbiddenException('You are not authorized to access this lab report');
+      }
+      const hasVerified = order.items.some((i) => i.status === 'VERIFIED');
+      if (!hasVerified) {
+        throw new BadRequestException('Lab report is not yet verified');
+      }
+    }
 
     const buffer = await this.pdf.generateLabReportPdf(order);
     return { buffer, filename: `${order.orderNumber}_report.pdf` };

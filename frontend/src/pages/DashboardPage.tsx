@@ -1,215 +1,312 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Activity,
+  ArrowRight,
   BedDouble,
+  Building2,
   Calendar,
+  ClipboardList,
   CreditCard,
   FlaskConical,
+  Package,
   Pill,
-  RefreshCw,
+  Search,
+  Settings,
+  Stethoscope,
+  Truck,
+  UserCheck,
+  UserCog,
+  UserPlus,
   Users,
-  AlertTriangle,
+  BarChart3,
+  RefreshCw,
 } from 'lucide-react';
-import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { apiFetch } from '../services/api';
 
-interface DashboardSummary {
-  date: string;
-  metrics: {
-    totalPatients: number;
-    todayRegistrations: number;
-    todayAppointments: number;
-    activeIpdPatients: number;
-    availableBeds: number;
-    pendingLabOrders: number;
-    completedLabReports: number;
-    pharmacySalesTotal: string;
-    pharmacySalesCount: number;
-    lowStockMedicines: number;
-    expiringMedicines: number;
-    dailyRevenue: string;
-  };
-  recentPatients: Array<{
-    id: string;
-    patientCode: string;
-    firstName: string;
-    lastName: string;
-    gender: string;
-    phone: string;
-    createdAt: string;
-  }>;
-  recentPayments: Array<{
-    id: string;
-    receiptNumber: string;
-    amount: string;
-    paymentMethod: string;
-    invoiceNumber: string;
-    patientName: string;
-    patientCode: string;
-    paidAt: string;
-  }>;
+interface QuickLink {
+  label: string;
+  description: string;
+  to: string;
+  icon: React.ComponentType<{ className?: string }>;
 }
 
+type Tone = 'medical' | 'emerald' | 'indigo' | 'amber' | 'red' | 'slate';
+
+interface DashboardKpi {
+  key: string;
+  label: string;
+  value: string | number;
+  tone: Tone;
+  isCurrency?: boolean;
+}
+
+interface DashboardSectionRow {
+  id: string;
+  primary: string;
+  secondary: string;
+  badge?: string;
+  badgeTone?: Tone;
+}
+
+interface DashboardSection {
+  title: string;
+  emptyText: string;
+  rows: DashboardSectionRow[];
+}
+
+interface DashboardPayload {
+  date: string;
+  roleCode: string;
+  title: string;
+  subtitle: string;
+  kpis: DashboardKpi[];
+  sections: DashboardSection[];
+}
+
+const ROLE_LINKS: Record<string, { title: string; subtitle: string; links: QuickLink[] }> = {
+  RECEPTIONIST: {
+    title: 'Reception Desk',
+    subtitle: 'Register patients, select doctor, confirm fee, and print the consultation sheet.',
+    links: [
+      { label: 'Register Patient', description: 'New patient registration & print sheet', to: '/reception', icon: UserPlus },
+      { label: 'Patient Search', description: 'Find existing patient records', to: '/patients', icon: Search },
+      { label: 'Appointments', description: 'Book & manage doctor appointments', to: '/appointments', icon: Calendar },
+      { label: 'OPD Queue', description: 'Walk-in check-in & waiting list', to: '/reception', icon: ClipboardList },
+    ],
+  },
+  DOCTOR: {
+    title: 'Doctor Workspace',
+    subtitle: 'Access your assigned patients, consultations, and appointments.',
+    links: [
+      { label: 'My Patients', description: 'View assigned patient records', to: '/patients', icon: Users },
+      { label: 'Consultations', description: 'OPD observations & notes', to: '/opd', icon: Activity },
+      { label: 'Appointments', description: 'View scheduled appointments', to: '/appointments', icon: Calendar },
+    ],
+  },
+  LAB_TECHNICIAN: {
+    title: 'Laboratory Workbench',
+    subtitle: 'Manage lab orders, sample collection, and enter test results.',
+    links: [
+      { label: 'Laboratory Orders', description: 'View pending lab test orders', to: '/laboratory', icon: FlaskConical },
+      { label: 'Sample Collection', description: 'Record & update sample status', to: '/laboratory', icon: ClipboardList },
+      { label: 'Enter Results', description: 'Enter draft or submit test values', to: '/laboratory', icon: Activity },
+    ],
+  },
+  LAB_ADMIN: {
+    title: 'Laboratory Administration',
+    subtitle: 'Verify submitted test results, print reports, and configure lab tests.',
+    links: [
+      { label: 'Verify Results', description: 'Review & approve or reject results', to: '/laboratory', icon: FlaskConical },
+      { label: 'Laboratory Reports', description: 'View & download lab reports', to: '/reports', icon: BarChart3 },
+      { label: 'Test Configuration', description: 'Manage lab tests and parameters', to: '/laboratory', icon: Settings },
+    ],
+  },
+  PHARMACIST: {
+    title: 'Pharmacy Counter',
+    subtitle: 'View prescriptions and dispense medicines.',
+    links: [
+      { label: 'Prescriptions', description: 'View active doctor prescriptions', to: '/pharmacy', icon: ClipboardList },
+      { label: 'Dispensing', description: 'Dispense medicines & print invoice', to: '/pharmacy', icon: Pill },
+    ],
+  },
+  INVENTORY_MANAGER: {
+    title: 'Inventory & Store',
+    subtitle: 'Manage medicine catalog, stock batches, suppliers, and purchases.',
+    links: [
+      { label: 'Medicines', description: 'Medicine catalog & stock levels', to: '/pharmacy', icon: Pill },
+      { label: 'Stock', description: 'Batches, expiry & adjustments', to: '/inventory', icon: Package },
+      { label: 'Suppliers', description: 'Manage suppliers & purchase orders', to: '/suppliers', icon: Truck },
+    ],
+  },
+  ACCOUNTANT: {
+    title: 'Billing & Accounts',
+    subtitle: 'Manage patient billing, payments, invoices, and financial reports.',
+    links: [
+      { label: 'Billing', description: 'Invoices, partial payments & refunds', to: '/billing', icon: CreditCard },
+      { label: 'Payments', description: 'Expenses & financial accounts', to: '/accounts', icon: ClipboardList },
+      { label: 'Reports', description: 'Collection & financial reports', to: '/reports', icon: BarChart3 },
+    ],
+  },
+  WARD_NURSE: {
+    title: 'Ward & Nursing Station',
+    subtitle: 'View assigned patients, ward beds, vitals, and nursing notes.',
+    links: [
+      { label: 'Assigned Patients', description: 'View admitted ward patients', to: '/ipd', icon: Users },
+      { label: 'Ward & Bed Information', description: 'Check bed availability & transfers', to: '/ipd', icon: BedDouble },
+      { label: 'Vitals & Nursing Notes', description: 'Record vitals, notes & MAR', to: '/ipd', icon: Activity },
+    ],
+  },
+  SUPER_ADMIN: {
+    title: 'Hospital Administration',
+    subtitle: 'Manage employee accounts, doctors, departments, and hospital settings.',
+    links: [
+      { label: 'User Management', description: 'Create & manage employee logins', to: '/users', icon: UserCog },
+      { label: 'Staff Management', description: 'Hospital employees & departments', to: '/staff', icon: UserCheck },
+      { label: 'Doctors', description: 'Doctor profiles, fees & specializations', to: '/doctors', icon: Stethoscope },
+      { label: 'Hospital Settings', description: 'Hospital name, address, logo & contact', to: '/settings', icon: Settings },
+    ],
+  },
+};
+
+const TONE_STYLES: Record<Tone, { bg: string; text: string; bar: string; badge: string }> = {
+  medical: { bg: 'bg-medical-50', text: 'text-medical-700', bar: 'bg-medical-500', badge: 'bg-medical-50 text-medical-700' },
+  emerald: { bg: 'bg-emerald-50', text: 'text-emerald-700', bar: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' },
+  indigo: { bg: 'bg-indigo-50', text: 'text-indigo-700', bar: 'bg-indigo-500', badge: 'bg-indigo-50 text-indigo-700' },
+  amber: { bg: 'bg-amber-50', text: 'text-amber-700', bar: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700' },
+  red: { bg: 'bg-red-50', text: 'text-red-700', bar: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
+  slate: { bg: 'bg-slate-50', text: 'text-slate-700', bar: 'bg-slate-500', badge: 'bg-slate-100 text-slate-700' },
+};
+
 export function DashboardPage() {
-  const { hospital } = useAuth();
-  const [selectedDate, setSelectedDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
-  const [data, setData] = useState<DashboardSummary | null>(null);
+  const { user, hospital } = useAuth();
+  const primaryRole = user?.roles?.[0] || 'RECEPTIONIST';
+  const config = ROLE_LINKS[primaryRole] || ROLE_LINKS.SUPER_ADMIN;
+
+  const [summary, setSummary] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadSummary = async (dateStr: string) => {
+  const load = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<DashboardSummary>(
-        `/dashboard/summary?date=${encodeURIComponent(dateStr)}`,
-      );
-      setData(res);
+      const data = await apiFetch<DashboardPayload>('/dashboard/summary');
+      setSummary(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+      setError(err instanceof Error ? err.message : 'Could not load dashboard metrics.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadSummary(selectedDate);
-  }, [selectedDate]);
+    void load();
+  }, [load]);
 
-  const currency = hospital.currencySymbol || '₹';
-  const m = data?.metrics;
+  const todayFormatted = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 
-  const kpiCards = [
-    { label: 'Total Patients', value: m?.totalPatients ?? 0, icon: Users, color: 'text-medical-600 bg-medical-50' },
-    { label: "Today's Registrations", value: m?.todayRegistrations ?? 0, icon: Activity, color: 'text-emerald-600 bg-emerald-50' },
-    { label: "Today's Appointments", value: m?.todayAppointments ?? 0, icon: Calendar, color: 'text-indigo-600 bg-indigo-50' },
-    { label: 'Active IPD Patients', value: m?.activeIpdPatients ?? 0, icon: BedDouble, color: 'text-sky-600 bg-sky-50' },
-    { label: 'Available Beds', value: m?.availableBeds ?? 0, icon: BedDouble, color: 'text-teal-600 bg-teal-50' },
-    { label: 'Pending Lab Orders', value: m?.pendingLabOrders ?? 0, icon: FlaskConical, color: 'text-amber-600 bg-amber-50' },
-    { label: 'Completed Lab Reports', value: m?.completedLabReports ?? 0, icon: FlaskConical, color: 'text-emerald-600 bg-emerald-50' },
-    { label: 'Pharmacy Sales', value: `${currency}${m?.pharmacySalesTotal ?? '0.00'}`, icon: Pill, color: 'text-violet-600 bg-violet-50' },
-    { label: 'Low-Stock Medicines', value: m?.lowStockMedicines ?? 0, icon: AlertTriangle, color: 'text-orange-600 bg-orange-50' },
-    { label: 'Expiring Medicines', value: m?.expiringMedicines ?? 0, icon: AlertTriangle, color: 'text-red-600 bg-red-50' },
-    { label: 'Daily Revenue', value: `${currency}${m?.dailyRevenue ?? '0.00'}`, icon: CreditCard, color: 'text-medical-700 bg-medical-50' },
-  ];
+  const symbol = hospital.currencySymbol || '';
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-6 max-w-5xl">
+      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Hospital Dashboard</h1>
-          <p className="text-sm text-slate-500">
-            Live operational metrics from PostgreSQL
+          <p className="text-xs font-semibold uppercase tracking-wider text-medical-600">
+            {hospital.hospitalName} • {primaryRole.replace(/_/g, ' ')}
           </p>
+          <h1 className="text-2xl font-bold text-slate-900 mt-1">
+            Welcome, {user?.fullName || user?.username}
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">{summary?.subtitle || config.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm bg-white"
-          />
+          <div className="text-sm font-medium text-slate-600 bg-slate-50 px-3.5 py-2 rounded-lg border border-slate-200 shrink-0">
+            {todayFormatted}
+          </div>
           <button
-            onClick={() => loadSummary(selectedDate)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-medical-600 hover:border-medical-300 disabled:opacity-50"
+            title="Refresh metrics"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
           </button>
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      {error ? (
+        <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl p-4">{error}</div>
+      ) : null}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpiCards.map((card) => {
-          const Icon = card.icon;
+      {loading && !summary ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="bg-white rounded-xl border border-slate-200 p-5 h-24 animate-pulse" />
+          ))}
+        </div>
+      ) : null}
+
+      {summary && summary.kpis.length > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {summary.kpis.map((kpi) => {
+            const tone = TONE_STYLES[kpi.tone] || TONE_STYLES.slate;
+            const display = kpi.isCurrency ? `${symbol}${kpi.value}` : kpi.value;
+            return (
+              <div key={kpi.key} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm relative overflow-hidden">
+                <span className={`absolute left-0 top-0 bottom-0 w-1 ${tone.bar}`} />
+                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{kpi.label}</div>
+                <div className={`mt-2 text-2xl font-bold ${tone.text}`}>{display}</div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {config.links.map((item) => {
+          const Icon = item.icon;
           return (
-            <div
-              key={card.label}
-              className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between"
+            <Link
+              key={item.label}
+              to={item.to}
+              className="group bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:border-medical-400 hover:shadow-md transition-all flex items-start justify-between gap-4"
             >
-              <div>
-                <div className="text-xs font-medium text-slate-500 uppercase tracking-wide">
-                  {card.label}
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-lg bg-medical-50 text-medical-600 flex items-center justify-center shrink-0 group-hover:bg-medical-600 group-hover:text-white transition-colors">
+                  <Icon className="w-5 h-5" />
                 </div>
-                <div className="text-2xl font-bold text-slate-900 mt-1">
-                  {loading ? '—' : card.value}
+                <div>
+                  <div className="font-semibold text-slate-900 group-hover:text-medical-700">{item.label}</div>
+                  <div className="text-xs text-slate-500 mt-1">{item.description}</div>
                 </div>
               </div>
-              <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${card.color}`}>
-                <Icon className="w-5 h-5" />
-              </div>
-            </div>
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-medical-600 shrink-0 mt-1" />
+            </Link>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 font-semibold text-slate-800">
-            Recent Patient Registrations
-          </div>
-          {data && data.recentPatients.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {data.recentPatients.map((p) => (
-                <div key={p.id} className="px-5 py-3 flex items-center justify-between text-sm">
-                  <div>
-                    <div className="font-medium text-slate-900">
-                      {p.firstName} {p.lastName}
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      {p.patientCode} • {p.gender} • {p.phone}
-                    </div>
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {new Date(p.createdAt).toLocaleDateString()}
-                  </div>
-                </div>
-              ))}
+      {summary && summary.sections.length > 0 ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {summary.sections.map((section) => (
+            <div key={section.title} className="bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div className="px-5 py-3.5 border-b border-slate-100">
+                <h2 className="font-semibold text-slate-900 text-sm">{section.title}</h2>
+              </div>
+              {section.rows.length === 0 ? (
+                <div className="px-5 py-8 text-center text-sm text-slate-400">{section.emptyText}</div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {section.rows.map((row) => {
+                    const tone = TONE_STYLES[row.badgeTone || 'slate'] || TONE_STYLES.slate;
+                    return (
+                      <li key={row.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-800 truncate">{row.primary}</div>
+                          <div className="text-xs text-slate-500 truncate">{row.secondary}</div>
+                        </div>
+                        {row.badge ? (
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${tone.badge}`}>
+                            {row.badge}
+                          </span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-          ) : (
-            <div className="p-6 text-sm text-slate-500 text-center">
-              No patient registrations recorded yet.
-            </div>
-          )}
+          ))}
         </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 font-semibold text-slate-800">
-            Recent Transactions
-          </div>
-          {data && data.recentPayments.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {data.recentPayments.map((pay) => (
-                <div key={pay.id} className="px-5 py-3 flex items-center justify-between text-sm">
-                  <div>
-                    <div className="font-medium text-slate-900">
-                      {pay.patientName} ({pay.receiptNumber})
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      {pay.invoiceNumber} • {pay.paymentMethod}
-                    </div>
-                  </div>
-                  <div className="font-semibold text-emerald-700">
-                    {currency}{pay.amount}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-6 text-sm text-slate-500 text-center">
-              No payment transactions recorded yet.
-            </div>
-          )}
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

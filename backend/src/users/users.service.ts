@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
+import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -26,8 +27,21 @@ export class UsersService {
         email: true,
         phone: true,
         isActive: true,
+        mustChangePassword: true,
         lastLoginAt: true,
         createdAt: true,
+        staff: {
+          select: {
+            id: true,
+            employeeCode: true,
+            jobTitle: true,
+            department: { select: { id: true, name: true } },
+          },
+        },
+        sessions: {
+          where: { revokedAt: null, expiresAt: { gt: new Date() } },
+          select: { id: true },
+        },
         userRoles: {
           include: {
             role: { select: { id: true, code: true, name: true } },
@@ -38,6 +52,8 @@ export class UsersService {
 
     return users.map((u) => ({
       ...u,
+      activeSessionsCount: u.sessions.length,
+      sessions: undefined,
       roles: u.userRoles.map((ur) => ur.role),
       userRoles: undefined,
     }));
@@ -63,6 +79,7 @@ export class UsersService {
       phone?: string;
       password: string;
       roleCode: string;
+      mustChangePassword?: boolean;
     },
     actorId: string,
     ipAddress?: string,
@@ -93,6 +110,7 @@ export class UsersService {
           phone: input.phone?.trim() || null,
           passwordHash,
           isActive: true,
+          mustChangePassword: input.mustChangePassword ?? true,
         },
       });
       await tx.userRole.create({
@@ -158,5 +176,127 @@ export class UsersService {
     });
 
     return { id: updated.id, isActive: updated.isActive };
+  }
+
+  async issuePasswordResetToken(
+    userId: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: new Date() },
+      }),
+      this.prisma.passwordResetToken.create({
+        data: {
+          userId,
+          tokenHash,
+          expiresAt,
+          createdById: actorId,
+        },
+      }),
+      this.prisma.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_PASSWORD_RESET_ISSUED',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { expiresAt: expiresAt.toISOString() },
+      ipAddress,
+    });
+
+    return {
+      userId,
+      username: user.username,
+      resetToken: rawToken,
+      expiresAt,
+    };
+  }
+
+  async listUserSessions(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+    return this.prisma.session.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: {
+        id: true,
+        ipAddress: true,
+        userAgent: true,
+        expiresAt: true,
+        revokedAt: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async revokeUserSessions(
+    userId: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    if (userId === actorId) {
+      throw new BadRequestException('Use logout to end your own current session');
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+    const res = await this.prisma.session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_SESSIONS_REVOKED',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { revokedCount: res.count },
+      ipAddress,
+    });
+
+    return { userId, revokedCount: res.count };
+  }
+
+  async getUserActivity(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+    return this.prisma.auditLog.findMany({
+      where: {
+        OR: [{ userId }, { entityType: 'user', entityId: userId }],
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        metadata: true,
+        ipAddress: true,
+        createdAt: true,
+      },
+    });
   }
 }

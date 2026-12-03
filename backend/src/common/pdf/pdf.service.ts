@@ -193,15 +193,71 @@ export class PdfService {
     amount: { toString(): string };
     paidAt: Date;
     referenceNo: string | null;
+    receiptSnapshotJson?: unknown;
     paymentMethod: { name: string };
+    appointment?: {
+      appointmentCode: string;
+      scheduledAt: Date;
+      department: { name: string };
+      doctor: {
+        qualification: string;
+        specialization: string;
+        consultationFee: { toString(): string };
+        staff: { firstName: string; lastName: string };
+      };
+    } | null;
     invoice: {
       invoiceNumber: string;
+      subtotal?: { toString(): string };
+      discount?: { toString(): string };
       totalAmount: { toString(): string };
       paidAmount: { toString(): string };
+      status?: string;
       patient: { patientCode: string; firstName: string; lastName: string; phone: string };
     };
   }): Promise<Buffer> {
     const branding = await this.getHospitalBranding();
+    const snap = (payment.receiptSnapshotJson && typeof payment.receiptSnapshotJson === 'object'
+      ? payment.receiptSnapshotJson
+      : null) as Record<string, unknown> | null;
+
+    const doctorName =
+      (snap?.doctorName as string) ||
+      (payment.appointment
+        ? `Dr. ${payment.appointment.doctor.staff.firstName} ${payment.appointment.doctor.staff.lastName}`
+        : null);
+    const doctorQual =
+      (snap?.doctorQualification as string) ||
+      payment.appointment?.doctor.qualification ||
+      null;
+    const doctorSpec =
+      (snap?.doctorSpecialization as string) ||
+      payment.appointment?.doctor.specialization ||
+      null;
+    const departmentName =
+      (snap?.departmentName as string) ||
+      payment.appointment?.department.name ||
+      null;
+    const apptCode =
+      (snap?.appointmentCode as string) ||
+      payment.appointment?.appointmentCode ||
+      null;
+    const scheduledAt =
+      (snap?.scheduledAt as string) ||
+      (payment.appointment ? payment.appointment.scheduledAt.toISOString() : null);
+
+    const totalAmt = Number(snap?.totalAmount ?? payment.invoice.totalAmount.toString());
+    const paidAmt = Number(snap?.amountPaid ?? payment.amount.toString());
+    const totalPaidOnInv = Number(snap?.totalPaidOnInvoice ?? payment.invoice.paidAmount.toString());
+    const outstanding = Math.max(0, totalAmt - totalPaidOnInv);
+    const discountAmt = Number(snap?.discount ?? payment.invoice.discount?.toString() ?? 0);
+    const consultFee = snap?.consultationFee != null ? Number(snap.consultationFee) : null;
+    const otherCharges = snap?.otherCharges != null ? Number(snap.otherCharges) : 0;
+    const payStatus =
+      (snap?.paymentStatus as string) ||
+      payment.invoice.status ||
+      (outstanding <= 0 ? 'PAID' : 'PARTIAL');
+
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({ margin: 40, size: 'A4' });
       const chunks: Buffer[] = [];
@@ -209,20 +265,64 @@ export class PdfService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      this.renderHeader(doc, branding, 'PAYMENT RECEIPT');
-      doc.fontSize(11).font('Helvetica-Bold').text(`Receipt No: ${payment.receiptNumber}`);
-      doc.font('Helvetica').fontSize(10).text(`Payment Date: ${new Date(payment.paidAt).toLocaleString()}`);
-      doc.text(`Invoice Reference: ${payment.invoice.invoiceNumber}`);
-      doc.moveDown(0.8);
-      doc.text(`Received From: ${payment.invoice.patient.firstName} ${payment.invoice.patient.lastName} (${payment.invoice.patient.patientCode})`);
-      doc.text(`Payment Method: ${payment.paymentMethod.name}${payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}`);
-      doc.moveDown(1);
-      doc.fontSize(14).font('Helvetica-Bold').fillColor('#059669')
-        .text(`Amount Received: ${branding.currency}${payment.amount.toString()}`);
-      doc.fillColor('#0F172A').font('Helvetica').fontSize(10).moveDown(0.5)
-        .text(`Invoice Total: ${branding.currency}${payment.invoice.totalAmount.toString()} | Total Paid: ${branding.currency}${payment.invoice.paidAmount.toString()}`);
+      this.renderHeader(
+        doc,
+        branding,
+        apptCode ? 'APPOINTMENT & PAYMENT RECEIPT' : 'PAYMENT RECEIPT',
+      );
 
-      this.renderFooter(doc, `Official Payment Receipt — ${branding.name}`);
+      doc.fontSize(10).font('Helvetica-Bold').text(`Receipt No: ${payment.receiptNumber}`, 40, doc.y);
+      doc.font('Helvetica').text(`Date: ${new Date(payment.paidAt).toLocaleString()}`, 340, doc.y - 12);
+      doc.text(`Invoice Ref: ${payment.invoice.invoiceNumber}`, 40, doc.y + 4);
+      if (apptCode) {
+        doc.text(`Appointment No: ${apptCode}`, 340, doc.y - 12);
+      }
+      doc.moveDown(0.8);
+
+      doc.rect(40, doc.y, doc.page.width - 80, doctorName ? 72 : 42).fill('#F8FAFC');
+      doc.fillColor('#0F172A').fontSize(10).font('Helvetica-Bold')
+        .text(`Patient: ${payment.invoice.patient.firstName} ${payment.invoice.patient.lastName} (${payment.invoice.patient.patientCode})`, 48, doc.y + 8);
+      doc.font('Helvetica').fontSize(9)
+        .text(`Phone: ${payment.invoice.patient.phone}`, 48, doc.y + 2);
+      if (doctorName) {
+        doc.font('Helvetica-Bold').fontSize(10)
+          .text(`Doctor: ${doctorName}`, 48, doc.y + 6);
+        doc.font('Helvetica').fontSize(9).text(
+          `${[doctorQual, doctorSpec].filter(Boolean).join(' • ')}${departmentName ? `  |  Dept: ${departmentName}` : ''}`,
+          48,
+          doc.y + 2,
+        );
+        if (scheduledAt) {
+          doc.text(`Appointment Date & Time: ${new Date(scheduledAt).toLocaleString()}`, 48, doc.y + 2);
+        }
+      }
+      doc.y += 18;
+
+      doc.moveDown(0.5);
+      doc.fontSize(10).font('Helvetica-Bold').text('Billing Summary', 40);
+      doc.moveTo(40, doc.y + 2).lineTo(doc.page.width - 40, doc.y + 2).strokeColor('#CBD5E1').stroke();
+      doc.moveDown(0.6);
+
+      doc.font('Helvetica').fontSize(9);
+      if (consultFee !== null) {
+        doc.text(`Consultation Fee: ${branding.currency}${consultFee.toFixed(2)}`, 40);
+      }
+      if (otherCharges > 0) {
+        doc.text(`Other Charges: ${branding.currency}${otherCharges.toFixed(2)}`, 40);
+      }
+      if (discountAmt > 0) {
+        doc.text(`Discount: -${branding.currency}${discountAmt.toFixed(2)}`, 40);
+      }
+      doc.font('Helvetica-Bold').text(`Total Amount: ${branding.currency}${totalAmt.toFixed(2)}`, 40);
+      doc.fillColor('#059669').text(`Amount Paid (This Receipt): ${branding.currency}${paidAmt.toFixed(2)}`, 40);
+      doc.fillColor('#0F172A').font('Helvetica')
+        .text(`Outstanding Balance: ${branding.currency}${outstanding.toFixed(2)}`, 40);
+      doc.text(
+        `Payment Method: ${payment.paymentMethod.name}${payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}  |  Status: ${payStatus}`,
+        40,
+      );
+
+      this.renderFooter(doc, `Official Receipt — ${branding.name}`);
       doc.end();
     });
   }
@@ -294,6 +394,183 @@ export class PdfService {
       }
 
       this.renderFooter(doc, `Operational Report — ${branding.name}`);
+      doc.end();
+    });
+  }
+
+  async generatePrescriptionPdf(rx: {
+    id: string;
+    createdAt: Date;
+    notes: string | null;
+    patient: {
+      patientCode: string;
+      firstName: string;
+      lastName: string;
+      gender: string;
+      ageYears: number | null;
+      phone: string;
+    };
+    consultation: {
+      chiefComplaint: string;
+      diagnosis: string | null;
+      treatmentPlan: string | null;
+      followUpDate: Date | null;
+      vitalsJson: unknown;
+      doctor: {
+        qualification: string;
+        specialization: string;
+        registrationNumber: string | null;
+        staff: { firstName: string; lastName: string };
+        department: { name: string };
+      };
+    };
+    items: Array<{
+      medicineName: string;
+      dosage: string;
+      frequency: string;
+      duration: string;
+      quantity: number;
+      instructions: string | null;
+    }>;
+  }): Promise<Buffer> {
+    const branding = await this.getHospitalBranding();
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 40, size: 'A4' });
+      const chunks: Buffer[] = [];
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      this.renderHeader(doc, branding, 'CLINICAL PRESCRIPTION');
+
+      const doctor = rx.consultation.doctor;
+      doc.fontSize(11).font('Helvetica-Bold')
+        .text(`Dr. ${doctor.staff.firstName} ${doctor.staff.lastName}`, 40, doc.y);
+      doc.fontSize(9).font('Helvetica').fillColor('#475569')
+        .text(
+          `${doctor.qualification} • ${doctor.specialization} (${doctor.department.name})${
+            doctor.registrationNumber ? `  |  Reg: ${doctor.registrationNumber}` : ''
+          }`,
+          40,
+        );
+      doc.text(`Date: ${new Date(rx.createdAt).toLocaleString()}`, 40);
+      doc.moveDown(0.6);
+
+      doc.rect(40, doc.y, doc.page.width - 80, 44).fill('#F8FAFC');
+      doc.fillColor('#0F172A').fontSize(10).font('Helvetica-Bold')
+        .text(
+          `Patient: ${rx.patient.firstName} ${rx.patient.lastName} (${rx.patient.patientCode})`,
+          48,
+          doc.y + 8,
+        );
+      doc.font('Helvetica').fontSize(9)
+        .text(
+          `Age / Gender: ${rx.patient.ageYears ?? 'N/A'} yrs / ${rx.patient.gender}  |  Phone: ${rx.patient.phone}`,
+          48,
+          doc.y + 3,
+        );
+      doc.y += 18;
+
+      doc.moveDown(0.5);
+      doc.fontSize(9).font('Helvetica-Bold').text('Chief Complaint: ', { continued: true });
+      doc.font('Helvetica').text(rx.consultation.chiefComplaint);
+      if (rx.consultation.diagnosis) {
+        doc.font('Helvetica-Bold').text('Diagnosis: ', { continued: true });
+        doc.font('Helvetica').text(rx.consultation.diagnosis);
+      }
+      if (rx.consultation.vitalsJson && typeof rx.consultation.vitalsJson === 'object') {
+        const vitals = Object.entries(rx.consultation.vitalsJson as Record<string, unknown>)
+          .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join('  |  ');
+        if (vitals) {
+          doc.font('Helvetica-Bold').text('Vitals: ', { continued: true });
+          doc.font('Helvetica').text(vitals);
+        }
+      }
+      doc.moveDown(0.8);
+
+      const y0 = doc.y;
+      doc.rect(40, y0, doc.page.width - 80, 20).fill('#EFF6FF');
+      doc.fillColor('#0B1F3A').fontSize(9).font('Helvetica-Bold');
+      doc.text('Medicine', 46, y0 + 6);
+      doc.text('Dosage', 210, y0 + 6);
+      doc.text('Frequency', 280, y0 + 6);
+      doc.text('Duration', 360, y0 + 6);
+      doc.text('Qty', 440, y0 + 6);
+      doc.text('Instructions', 475, y0 + 6);
+      doc.y = y0 + 26;
+
+      doc.fillColor('#0F172A').font('Helvetica').fontSize(9);
+      for (const item of rx.items) {
+        const ry = doc.y;
+        doc.font('Helvetica-Bold').text(item.medicineName, 46, ry, { width: 158 });
+        doc.font('Helvetica').text(item.dosage, 210, ry, { width: 65 });
+        doc.text(item.frequency, 280, ry, { width: 75 });
+        doc.text(item.duration, 360, ry, { width: 75 });
+        doc.text(String(item.quantity), 440, ry, { width: 30 });
+        doc.text(item.instructions || '-', 475, ry, { width: 80 });
+        doc.y = ry + 18;
+      }
+
+      doc.moveDown(1);
+      if (rx.consultation.treatmentPlan) {
+        doc.font('Helvetica-Bold').text('Treatment Plan / Advice:');
+        doc.font('Helvetica').text(rx.consultation.treatmentPlan);
+        doc.moveDown(0.5);
+      }
+      if (rx.notes) {
+        doc.font('Helvetica-Bold').text('Prescription Notes:');
+        doc.font('Helvetica').text(rx.notes);
+        doc.moveDown(0.5);
+      }
+      if (rx.consultation.followUpDate) {
+        doc.font('Helvetica-Bold')
+          .text(`Follow-up Date: ${new Date(rx.consultation.followUpDate).toLocaleDateString()}`);
+      }
+
+      this.renderFooter(
+        doc,
+        `Generated by ${branding.name} — Clinical Prescription (Valid without digital signature for authorized hospital issue).`,
+      );
+      doc.end();
+    });
+  }
+
+  async generateAdmissionPdf(admission: {
+    admissionNumber: string;
+    admittedAt: Date;
+    admissionReason: string;
+    patient: { patientCode: string; firstName: string; lastName: string; gender: string; ageYears: number | null; phone: string };
+    attendingDoc: { staff: { firstName: string; lastName: string }; specialization: string };
+    bedAllocations: Array<{ bed: { bedNumber: string; roomNumber: string | null; ward: { name: string; wardType: string } } }>;
+  }): Promise<Buffer> {
+    const branding = await this.getHospitalBranding();
+    const alloc = admission.bedAllocations[0];
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 40, size: 'A4' });
+      const chunks: Buffer[] = [];
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      this.renderHeader(doc, branding, 'IPD ADMISSION RECORD');
+      doc.fontSize(10).font('Helvetica-Bold').text(`Admission No: ${admission.admissionNumber}`);
+      doc.font('Helvetica').text(`Admitted At: ${new Date(admission.admittedAt).toLocaleString()}`);
+      doc.moveDown(0.6);
+      doc.text(`Patient: ${admission.patient.firstName} ${admission.patient.lastName} (${admission.patient.patientCode})`);
+      doc.text(`Age / Gender: ${admission.patient.ageYears ?? 'N/A'} yrs / ${admission.patient.gender}  |  Phone: ${admission.patient.phone}`);
+      doc.text(`Attending Doctor: Dr. ${admission.attendingDoc.staff.firstName} ${admission.attendingDoc.staff.lastName} (${admission.attendingDoc.specialization})`);
+      if (alloc) {
+        doc.text(
+          `Ward / Room / Bed: ${alloc.bed.ward.name} (${alloc.bed.ward.wardType})${alloc.bed.roomNumber ? ` / Room ${alloc.bed.roomNumber}` : ''} / Bed ${alloc.bed.bedNumber}`,
+        );
+      }
+      doc.moveDown(0.8);
+      doc.font('Helvetica-Bold').text('Admission Reason:');
+      doc.font('Helvetica').text(admission.admissionReason);
+
+      this.renderFooter(doc, `CloudHospital IPD Admission Document — ${branding.name}`);
       doc.end();
     });
   }
