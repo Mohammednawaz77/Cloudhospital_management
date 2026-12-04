@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { formatDoctorName } from '../common/utils/doctor-name';
+import { nextPatientCode } from '../common/utils/patient-code';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -150,7 +152,7 @@ export class OpdService {
     }
 
     const now = new Date();
-    const doctorFullName = `Dr. ${doctor.staff.firstName} ${doctor.staff.lastName}`;
+    const doctorFullName = formatDoctorName(doctor.staff.firstName, doctor.staff.lastName);
 
     const result = await this.prisma.$transaction(
       async (tx) => {
@@ -165,7 +167,7 @@ export class OpdService {
         if (!patient) {
           patient = await tx.patient.create({
             data: {
-              patientCode: generateCode('PAT'),
+              patientCode: await nextPatientCode(tx),
               firstName: input.firstName!.trim(),
               lastName: (input.lastName || '').trim(),
               ageYears: input.ageYears ?? null,

@@ -320,7 +320,11 @@ export class LaboratoryService {
     });
     if (!res) throw new NotFoundException('Lab result not found');
 
-    if (res.enteredById === actor.id && !actor.roles.includes('SUPER_ADMIN')) {
+    if (
+      res.enteredById === actor.id &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('LAB_ADMIN')
+    ) {
       throw new ForbiddenException('You cannot verify laboratory results that you entered');
     }
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Plus, RotateCcw, ShoppingCart } from 'lucide-react';
+import { Plus, Printer, RotateCcw, ShoppingCart } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { PharmacyInvoicePrintSheet, PharmacyPrintSale } from '../components/PharmacyInvoicePrintSheet';
 
 interface Medicine {
   id: string;
@@ -23,7 +24,7 @@ interface PharmacySale {
   soldAt: string;
   customerName: string | null;
   patient: { patientCode: string; firstName: string; lastName: string } | null;
-  items: Array<{ quantity: number; medicine: { brandName: string } }>;
+  items: Array<{ quantity: number; unitPrice?: string; lineTotal?: string; medicine: { brandName: string; code: string } }>;
 }
 
 interface ActivePrescription {
@@ -43,8 +44,6 @@ interface ActivePrescription {
   }>;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
-
 export function PharmacyPage() {
   const { hospital, hasPermission } = useAuth();
   const [medicines, setMedicines] = useState<Medicine[]>([]);
@@ -56,6 +55,8 @@ export function PharmacyPage() {
   const [saleForm, setSaleForm] = useState({ patientId: '', customerName: '', medicineId: '', quantity: '1' });
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [printSale, setPrintSale] = useState<PharmacyPrintSale | null>(null);
 
   const loadAll = async () => {
     try {
@@ -95,8 +96,10 @@ export function PharmacyPage() {
 
   const handleSale = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError(null);
     setMessage(null);
+    setSaving(true);
     try {
       await apiFetch('/pharmacy/sales', {
         method: 'POST',
@@ -111,10 +114,13 @@ export function PharmacyPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sale failed');
+    } finally {
+      setSaving(false);
     }
   };
 
   const dispensePrescription = async (rx: ActivePrescription) => {
+    if (saving) return;
     setError(null);
     setMessage(null);
     const dispensable = rx.items
@@ -126,6 +132,7 @@ export function PharmacyPage() {
       return;
     }
 
+    setSaving(true);
     try {
       await apiFetch('/pharmacy/sales', {
         method: 'POST',
@@ -139,7 +146,14 @@ export function PharmacyPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to dispense prescription');
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const handlePrint = (sale: PharmacyPrintSale) => {
+    setPrintSale(sale);
+    setTimeout(() => window.print(), 60);
   };
 
   const handleReturn = async (saleId: string) => {
@@ -159,7 +173,8 @@ export function PharmacyPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print:hidden">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Pharmacy & Dispensing</h1>
@@ -238,8 +253,8 @@ export function PharmacyPage() {
             {medicines.map((m) => <option key={m.id} value={m.id}>{m.brandName} (Stock: {m.totalStock})</option>)}
           </select>
           <input required type="number" min="1" value={saleForm.quantity} onChange={(e) => setSaleForm({ ...saleForm, quantity: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
-          <button type="submit" className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">
-            <ShoppingCart className="w-4 h-4" /> Dispense & Bill
+          <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold">
+            <ShoppingCart className="w-4 h-4" /> {saving ? 'Dispensing...' : 'Dispense & Bill'}
           </button>
         </form>
       )}
@@ -270,9 +285,12 @@ export function PharmacyPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right space-x-1">
-                  <a href={`${API_BASE}/pharmacy/sales/${s.id}/invoice.pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium">
-                    <Download className="w-3.5 h-3.5" /> PDF
-                  </a>
+                  <button
+                    onClick={() => handlePrint(s)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium hover:bg-medical-100"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
+                  </button>
                   {hasPermission('pharmacy:sell') && s.status !== 'RETURNED' && (
                     <button onClick={() => handleReturn(s.id)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-50 text-amber-700 text-xs font-medium hover:bg-amber-100">
                       <RotateCcw className="w-3.5 h-3.5" /> Return
@@ -285,5 +303,7 @@ export function PharmacyPage() {
         </table>
       </div>
     </div>
+    {printSale && <PharmacyInvoicePrintSheet hospital={hospital} sale={printSale} />}
+    </>
   );
 }

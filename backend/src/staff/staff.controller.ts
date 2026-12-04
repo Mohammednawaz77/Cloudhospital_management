@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { StaffService } from './staff.service';
@@ -32,6 +32,23 @@ const createDepartmentSchema = z.object({
   code: z.string().min(2).max(30),
   name: z.string().min(2).max(100),
   description: z.string().optional(),
+});
+
+const updateStaffSchema = z.object({
+  firstName: z.string().min(1).max(80),
+  lastName: z.string().min(1).max(80),
+  jobTitle: z.string().min(2).max(100),
+  departmentId: z.string().uuid().optional(),
+  phone: z.string().min(5).max(30),
+  email: z.string().email().optional().or(z.literal('')),
+});
+
+const updateDoctorSchema = z.object({
+  departmentId: z.string().uuid(),
+  registrationNumber: z.string().min(2).max(80).optional().or(z.literal('')),
+  specialization: z.string().min(2).max(120),
+  qualification: z.string().min(2).max(150),
+  consultationFee: z.coerce.number().min(0),
 });
 
 @Controller()
@@ -84,5 +101,47 @@ export class StaffController {
     @Req() req: Request,
   ) {
     return this.staffService.createDoctor(body, actor.id, req.ip);
+  }
+
+  @Delete('staff/:id')
+  @RequirePermissions('staff:manage')
+  async deleteStaff(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.staffService.deleteStaff(id, actor.id, req.ip);
+  }
+
+  @Patch('staff/:id')
+  @RequirePermissions('staff:manage')
+  async updateStaff(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateStaffSchema)) body: z.infer<typeof updateStaffSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.staffService.updateStaff(id, body, actor.id, req.ip);
+  }
+
+  @Delete('doctors/:id')
+  @RequirePermissions('doctors:manage')
+  async deleteDoctor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.staffService.deleteDoctor(id, actor.id, req.ip);
+  }
+
+  @Patch('doctors/:id')
+  @RequirePermissions('doctors:manage')
+  async updateDoctor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateDoctorSchema)) body: z.infer<typeof updateDoctorSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.staffService.updateDoctor(id, body, actor.id, req.ip);
   }
 }

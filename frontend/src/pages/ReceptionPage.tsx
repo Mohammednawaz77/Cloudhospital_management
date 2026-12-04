@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Printer, UserPlus } from 'lucide-react';
+import { BedDouble, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Printer, UserPlus } from 'lucide-react';
 import { apiFetch, ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { ConsultationPrintSheet } from '../components/ConsultationPrintSheet';
+import { formatDoctorName } from '../utils/doctorName';
 
 interface DoctorOption {
   id: string;
@@ -83,13 +84,28 @@ export function ReceptionPage() {
   const [dupWarning, setDupWarning] = useState<string | null>(null);
   const [savedVisit, setSavedVisit] = useState<SavedVisitSheet | null>(null);
 
+  // --- Inpatient bed allotment & billing (separate from registration billing) ---
+  type BedWard = { id: string; name: string; wardType: string; dailyRate: string; beds: Array<{ id: string; bedNumber: string; status: string }> };
+  const [wards, setWards] = useState<BedWard[]>([]);
+  const [allPatients, setAllPatients] = useState<PatientOption[]>([]);
+  const [showAdmitBed, setShowAdmitBed] = useState(false);
+  const [admitSaving, setAdmitSaving] = useState(false);
+  const [admitMsg, setAdmitMsg] = useState<string | null>(null);
+  const [admitError, setAdmitError] = useState<string | null>(null);
+  const [admitForm, setAdmitForm] = useState({ patientId: '', attendingDocId: '', bedId: '', admissionReason: '', days: '1', amount: '' });
+
   const loadData = async () => {
     setError(null);
-    const [docsRes, pmsRes, qRes] = await Promise.allSettled([
+    const [docsRes, pmsRes, qRes, wardsRes, patsRes] = await Promise.allSettled([
       apiFetch<DoctorOption[]>('/doctors'),
       apiFetch<Array<{ id: string; name: string }>>('/billing/payment-methods'),
       apiFetch<typeof queue>('/opd/reception-queue'),
+      apiFetch<BedWard[]>('/ipd/wards'),
+      apiFetch<PatientOption[]>('/patients?limit=100'),
     ]);
+
+    if (wardsRes.status === 'fulfilled') setWards(wardsRes.value);
+    if (patsRes.status === 'fulfilled') setAllPatients(patsRes.value);
 
     if (docsRes.status === 'fulfilled') {
       setDoctors(docsRes.value);
@@ -192,6 +208,72 @@ export function ReceptionPage() {
     }
   };
 
+  const availableBeds = wards.flatMap((w) =>
+    w.beds
+      .filter((b) => b.status === 'AVAILABLE')
+      .map((b) => ({ id: b.id, label: `${w.name} — Bed ${b.bedNumber} (${currency}${w.dailyRate}/day)`, dailyRate: Number(w.dailyRate) })),
+  );
+
+  const recomputeAmount = (bedId: string, days: string) => {
+    const bed = availableBeds.find((b) => b.id === bedId);
+    const perDay = bed ? bed.dailyRate : 0;
+    const d = Number(days) || 1;
+    return (perDay * d).toFixed(2);
+  };
+
+  const handleSelectBed = (bedId: string) => {
+    setAdmitForm((f) => ({ ...f, bedId, amount: recomputeAmount(bedId, f.days) }));
+  };
+
+  const handleDaysChange = (days: string) => {
+    setAdmitForm((f) => ({ ...f, days, amount: recomputeAmount(f.bedId, days) }));
+  };
+
+  const submitAdmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (admitSaving) return;
+    setAdmitError(null);
+    setAdmitMsg(null);
+    setAdmitSaving(true);
+    try {
+      await apiFetch('/ipd/admissions', {
+        method: 'POST',
+        body: JSON.stringify({
+          patientId: admitForm.patientId,
+          attendingDocId: admitForm.attendingDocId,
+          bedId: admitForm.bedId,
+          admissionReason: admitForm.admissionReason,
+        }),
+      });
+      // Separate bed billing (does NOT mix with registration/consultation billing)
+      const days = Number(admitForm.days) || 1;
+      const total = admitForm.amount !== '' ? Number(admitForm.amount) : 0;
+      const perDay = days > 0 ? total / days : total;
+      await apiFetch('/billing/invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          patientId: admitForm.patientId,
+          invoiceType: 'IPD',
+          items: [
+            {
+              description: `Bed charges (${days} day${days > 1 ? 's' : ''})`,
+              itemType: 'BED_CHARGE',
+              quantity: days,
+              unitPrice: perDay,
+            },
+          ],
+        }),
+      });
+      setAdmitMsg('Patient admitted to the bed. Bed charges billed separately.');
+      setAdmitForm({ patientId: '', attendingDocId: '', bedId: '', admissionReason: '', days: '1', amount: '' });
+      loadData();
+    } catch (err) {
+      setAdmitError(err instanceof Error ? err.message : 'Bed allotment failed');
+    } finally {
+      setAdmitSaving(false);
+    }
+  };
+
   return (
     <>
       <div className="space-y-6 max-w-4xl print:hidden">
@@ -265,6 +347,83 @@ export function ReceptionPage() {
           </button>
         </div>
       )}
+
+      {/* Inpatient bed allotment & billing — separate from registration billing */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold text-slate-800 flex items-center gap-2">
+              <BedDouble className="w-4 h-4 text-medical-600" /> Bed Allotment &amp; Billing
+            </div>
+            <p className="text-xs text-slate-500">
+              Admit an already-registered patient to an available bed. Bed charges are billed separately from registration.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdmitBed((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold"
+          >
+            <BedDouble className="w-4 h-4" /> {showAdmitBed ? 'Close' : 'Allot Bed'}
+          </button>
+        </div>
+
+        {admitError && (
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{admitError}</div>
+        )}
+        {admitMsg && (
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{admitMsg}</div>
+        )}
+
+        {showAdmitBed && (
+          <form onSubmit={submitAdmission} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+            <div className="sm:col-span-2 lg:col-span-1">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Registered Patient *</label>
+              <select required value={admitForm.patientId} onChange={(e) => setAdmitForm({ ...admitForm, patientId: e.target.value })} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm bg-white">
+                <option value="">Select Registered Patient...</option>
+                {allPatients.map((p) => (
+                  <option key={p.id} value={p.id}>{p.firstName} {p.lastName} ({p.patientCode})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Attending Doctor *</label>
+              <select required value={admitForm.attendingDocId} onChange={(e) => setAdmitForm({ ...admitForm, attendingDocId: e.target.value })} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm bg-white">
+                <option value="">Select Doctor...</option>
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.id}>{formatDoctorName(d.staff.firstName, d.staff.lastName)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Available Bed *</label>
+              <select required value={admitForm.bedId} onChange={(e) => handleSelectBed(e.target.value)} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm bg-white">
+                <option value="">Select Available Bed...</option>
+                {availableBeds.map((b) => (
+                  <option key={b.id} value={b.id}>{b.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Admission Reason / Diagnosis *</label>
+              <input required placeholder="Reason for admission" value={admitForm.admissionReason} onChange={(e) => setAdmitForm({ ...admitForm, admissionReason: e.target.value })} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">No. of Days *</label>
+              <input required type="number" min="1" value={admitForm.days} onChange={(e) => handleDaysChange(e.target.value)} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Bed Charges ({currency}) *</label>
+              <input required type="number" min="0" step="0.01" value={admitForm.amount} onChange={(e) => setAdmitForm({ ...admitForm, amount: e.target.value })} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+              <button type="submit" disabled={admitSaving} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-medical-600 hover:bg-medical-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm">
+                <BedDouble className="w-4 h-4" /> {admitSaving ? 'Admitting...' : 'Admit & Bill Bed'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
 
       <form
         onSubmit={(e) => {
@@ -364,7 +523,7 @@ export function ReceptionPage() {
               <option value="">Select Active Doctor...</option>
               {doctors.map((d) => (
                 <option key={d.id} value={d.id}>
-                  Dr. {d.staff.firstName} {d.staff.lastName} ({d.department.name} • {d.specialization})
+                  {formatDoctorName(d.staff.firstName, d.staff.lastName)} ({d.department.name} • {d.specialization})
                 </option>
               ))}
             </select>

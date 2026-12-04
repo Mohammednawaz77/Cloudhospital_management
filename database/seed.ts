@@ -71,7 +71,7 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
     permissions: [
       'dashboard:read', 'patients:read', 'patients:write', 'appointments:read',
       'appointments:write', 'reception:manage', 'doctors:read', 'ipd:read',
-      'billing:read', 'billing:write',
+      'ipd:write', 'billing:read', 'billing:write',
     ],
   },
   DOCTOR: {
@@ -196,6 +196,7 @@ async function main() {
   const departments = [
     { code: 'GEN_MED', name: 'General Medicine', description: 'Outpatient & Inpatient General Medicine' },
     { code: 'PEDIATRICS', name: 'Pediatrics', description: 'Child & Adolescent Care' },
+    { code: 'ENT', name: 'ENT', description: 'Ear, Nose & Throat' },
     { code: 'LAB', name: 'Pathology & Diagnostics', description: 'Clinical Laboratory Services' },
     { code: 'PHARMACY', name: 'Pharmacy', description: 'Dispensary & Medical Store' },
     { code: 'ADMIN', name: 'Administration', description: 'Hospital Administration & Reception' },

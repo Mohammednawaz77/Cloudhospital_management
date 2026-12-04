@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { generateCode } from '../common/utils/code-generator';
@@ -90,6 +90,88 @@ export class StaffService {
     return staff;
   }
 
+  async deleteStaff(id: string, actorId: string, ipAddress?: string) {
+    const staff = await this.prisma.staff.findFirst({ where: { id, deletedAt: null } });
+    if (!staff) throw new NotFoundException('Staff member not found');
+    await this.prisma.staff.update({
+      where: { id },
+      data: { deletedAt: new Date(), status: 'INACTIVE' },
+    });
+    void this.audit
+      .log({ userId: actorId, action: 'STAFF_REMOVED', entityType: 'staff', entityId: id, ipAddress })
+      .catch(() => undefined);
+    return { success: true };
+  }
+
+  async deleteDoctor(id: string, actorId: string, ipAddress?: string) {
+    const doc = await this.prisma.doctor.findUnique({ where: { id }, include: { staff: true } });
+    if (!doc) throw new NotFoundException('Doctor not found');
+    await this.prisma.staff.update({
+      where: { id: doc.staffId },
+      data: { deletedAt: new Date(), status: 'INACTIVE' },
+    });
+    void this.audit
+      .log({ userId: actorId, action: 'DOCTOR_REMOVED', entityType: 'doctor', entityId: id, ipAddress })
+      .catch(() => undefined);
+    return { success: true };
+  }
+
+  async updateStaff(
+    id: string,
+    input: { firstName: string; lastName: string; jobTitle: string; departmentId?: string; phone: string; email?: string },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const staff = await this.prisma.staff.findFirst({ where: { id, deletedAt: null } });
+    if (!staff) throw new NotFoundException('Staff member not found');
+    const updated = await this.prisma.staff.update({
+      where: { id },
+      data: {
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        jobTitle: input.jobTitle.trim(),
+        departmentId: input.departmentId || null,
+        phone: input.phone.trim(),
+        email: input.email || null,
+      },
+    });
+    void this.audit
+      .log({ userId: actorId, action: 'STAFF_UPDATED', entityType: 'staff', entityId: id, ipAddress })
+      .catch(() => undefined);
+    return updated;
+  }
+
+  async updateDoctor(
+    id: string,
+    input: { departmentId: string; registrationNumber?: string; specialization: string; qualification: string; consultationFee: number },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const doc = await this.prisma.doctor.findUnique({ where: { id } });
+    if (!doc) throw new NotFoundException('Doctor not found');
+    const regNo = input.registrationNumber?.trim() || null;
+    if (regNo) {
+      const existing = await this.prisma.doctor.findUnique({ where: { registrationNumber: regNo } });
+      if (existing && existing.id !== id) {
+        throw new ConflictException('Doctor registration number already exists');
+      }
+    }
+    const updated = await this.prisma.doctor.update({
+      where: { id },
+      data: {
+        departmentId: input.departmentId,
+        registrationNumber: regNo,
+        specialization: input.specialization,
+        qualification: input.qualification,
+        consultationFee: input.consultationFee,
+      },
+    });
+    void this.audit
+      .log({ userId: actorId, action: 'DOCTOR_UPDATED', entityType: 'doctor', entityId: id, ipAddress })
+      .catch(() => undefined);
+    return updated;
+  }
+
   async listDoctors(departmentId?: string) {
     return this.prisma.doctor.findMany({
       where: {
@@ -143,13 +225,9 @@ export class StaffService {
       },
     });
 
-    await this.audit.log({
-      userId: actorId,
-      action: 'DOCTOR_CREATED',
-      entityType: 'doctor',
-      entityId: doc.id,
-      ipAddress,
-    });
+    void this.audit
+      .log({ userId: actorId, action: 'DOCTOR_CREATED', entityType: 'doctor', entityId: doc.id })
+      .catch(() => undefined);
 
     return doc;
   }

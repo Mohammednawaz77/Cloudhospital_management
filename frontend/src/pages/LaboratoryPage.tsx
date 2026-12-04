@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, Download, FlaskConical, Plus, TestTube, XCircle } from 'lucide-react';
+import { CheckCircle, FlaskConical, Plus, Printer, TestTube, XCircle } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { LabReportPrintSheet, LabPrintOrder } from '../components/LabReportPrintSheet';
 
 interface LabTest {
   id: string;
@@ -39,10 +40,8 @@ interface LabOrder {
   }>;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
-
 export function LaboratoryPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, hospital } = useAuth();
   const [orders, setOrders] = useState<LabOrder[]>([]);
   const [tests, setTests] = useState<LabTest[]>([]);
   const [categories, setCategories] = useState<LabCategory[]>([]);
@@ -71,25 +70,34 @@ export function LaboratoryPage() {
   });
 
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [printOrder, setPrintOrder] = useState<LabPrintOrder | null>(null);
 
   const loadAll = async () => {
-    try {
-      const [o, t, c, p] = await Promise.all([
-        apiFetch<LabOrder[]>('/laboratory/orders'),
-        apiFetch<LabTest[]>('/laboratory/tests'),
-        apiFetch<LabCategory[]>('/laboratory/categories'),
-        apiFetch<typeof patients>('/patients'),
-      ]);
-      setOrders(o);
-      setTests(t);
-      setCategories(c);
-      setPatients(p);
-      if (c.length > 0 && !newTest.categoryId) {
-        setNewTest((prev) => ({ ...prev, categoryId: c[0].id }));
+    setLoading(true);
+    const results = await Promise.allSettled([
+      apiFetch<LabOrder[]>('/laboratory/orders'),
+      apiFetch<LabTest[]>('/laboratory/tests'),
+      apiFetch<LabCategory[]>('/laboratory/categories'),
+      apiFetch<typeof patients>('/patients'),
+    ]);
+    const [o, t, c, p] = results;
+    if (o.status === 'fulfilled') setOrders(o.value);
+    if (t.status === 'fulfilled') setTests(t.value);
+    if (c.status === 'fulfilled') {
+      setCategories(c.value);
+      if (c.value.length > 0) {
+        setNewTest((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c.value[0].id }));
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load laboratory data');
     }
+    if (p.status === 'fulfilled') setPatients(p.value);
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed && failed.status === 'rejected') {
+      setError(failed.reason instanceof Error ? failed.reason.message : 'Failed to load laboratory data');
+    } else {
+      setError(null);
+    }
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -214,8 +222,14 @@ export function LaboratoryPage() {
     }
   };
 
+  const handlePrint = (order: LabPrintOrder) => {
+    setPrintOrder(order);
+    setTimeout(() => window.print(), 60);
+  };
+
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Laboratory Management</h1>
@@ -247,6 +261,10 @@ export function LaboratoryPage() {
         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
         </div>
+      )}
+
+      {loading && (
+        <div className="p-8 text-center text-sm text-slate-400">Loading laboratory data...</div>
       )}
 
       {showCatalogForm && (
@@ -384,14 +402,12 @@ export function LaboratoryPage() {
                   </button>
                 )}
                 {(order.status === 'VERIFIED' || order.status === 'COMPLETED' || hasPermission('lab:result_verify')) && (
-                  <a
-                    href={`${API_BASE}/laboratory/orders/${order.id}/report.pdf`}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    onClick={() => handlePrint(order)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-medical-50 text-medical-700 text-xs font-medium hover:bg-medical-100"
                   >
-                    <Download className="w-3.5 h-3.5" /> PDF Report
-                  </a>
+                    <Printer className="w-3.5 h-3.5" /> Print Report
+                  </button>
                 )}
               </div>
             </div>
@@ -457,5 +473,7 @@ export function LaboratoryPage() {
         ))}
       </div>
     </div>
+    {printOrder && <LabReportPrintSheet hospital={hospital} order={printOrder} />}
+    </>
   );
 }

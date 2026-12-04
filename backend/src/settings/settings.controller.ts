@@ -24,7 +24,7 @@ const updateHospitalSchema = z.object({
   phone: z.string().min(5).max(30),
   email: z.string().email().optional().or(z.literal('')),
   website: z.string().max(150).optional(),
-  logoUrl: z.string().max(500).optional(),
+  logoUrl: z.string().max(2000000).optional(),
   currencyCode: z.string().min(3).max(10),
   currencySymbol: z.string().min(1).max(10),
   timezone: z.string().min(2).max(60),

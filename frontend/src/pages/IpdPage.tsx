@@ -46,6 +46,10 @@ export function IpdPage() {
   const [transferAdmId, setTransferAdmId] = useState<string | null>(null);
   const [transferBedId, setTransferBedId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [setupMsg, setSetupMsg] = useState<string | null>(null);
+  const [wardForm, setWardForm] = useState({ code: '', name: '', wardType: 'GENERAL', floor: '', dailyRate: '' });
+  const [bedForm, setBedForm] = useState<Record<string, { bedNumber: string; roomNumber: string; bedCategory: string }>>({});
 
   const [form, setForm] = useState({ patientId: '', attendingDocId: '', bedId: '', admissionReason: '' });
   const [vitalForm, setVitalForm] = useState({ temperature: '', bloodPressure: '', pulseRate: '', spo2: '' });
@@ -78,6 +82,64 @@ export function IpdPage() {
       .filter((b) => b.status === 'AVAILABLE')
       .map((b) => ({ id: b.id, label: `${w.name}${b.roomNumber ? ` (${b.roomNumber})` : ''} — Bed ${b.bedNumber}` })),
   );
+
+  const handleCreateWard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSetupMsg(null);
+    try {
+      await apiFetch('/ipd/wards', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: wardForm.code,
+          name: wardForm.name,
+          wardType: wardForm.wardType,
+          floor: wardForm.floor || undefined,
+          dailyRate: wardForm.dailyRate ? Number(wardForm.dailyRate) : 0,
+        }),
+      });
+      setWardForm({ code: '', name: '', wardType: 'GENERAL', floor: '', dailyRate: '' });
+      setSetupMsg('Ward created. Add beds to it below.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create ward');
+    }
+  };
+
+  const handleCreateBed = async (e: React.FormEvent, wardId: string) => {
+    e.preventDefault();
+    setError(null);
+    setSetupMsg(null);
+    const bf = bedForm[wardId] || { bedNumber: '', roomNumber: '', bedCategory: '' };
+    try {
+      await apiFetch('/ipd/beds', {
+        method: 'POST',
+        body: JSON.stringify({
+          wardId,
+          bedNumber: bf.bedNumber,
+          roomNumber: bf.roomNumber || undefined,
+          bedCategory: bf.bedCategory || undefined,
+        }),
+      });
+      setBedForm((prev) => ({ ...prev, [wardId]: { bedNumber: '', roomNumber: '', bedCategory: '' } }));
+      setSetupMsg('Bed added.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add bed');
+    }
+  };
+
+  const handleBedStatus = async (bedId: string, status: string) => {
+    setError(null);
+    setSetupMsg(null);
+    try {
+      await apiFetch(`/ipd/beds/${bedId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      setSetupMsg('Bed status updated.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update bed status');
+    }
+  };
 
   const handleAdmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,16 +251,84 @@ export function IpdPage() {
           </p>
         </div>
         {canWrite && (
-          <button
-            onClick={() => setShowAdmit((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold"
-          >
-            <Plus className="w-4 h-4" /> Admit Patient
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setShowSetup((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"
+            >
+              <BedDouble className="w-4 h-4" /> Ward &amp; Bed Setup
+            </button>
+            <button
+              onClick={() => setShowAdmit((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold"
+            >
+              <Plus className="w-4 h-4" /> Admit Patient
+            </button>
+          </div>
         )}
       </div>
 
       {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      {setupMsg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{setupMsg}</div>}
+
+      {showSetup && canWrite && (
+        <div className="bg-white rounded-xl border p-5 shadow-sm space-y-4">
+          <div className="font-semibold text-slate-800">Ward &amp; Bed Setup</div>
+          <form onSubmit={handleCreateWard} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+            <input required placeholder="Code (e.g. WARD-SPC) *" value={wardForm.code} onChange={(e) => setWardForm({ ...wardForm, code: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+            <input required placeholder="Ward Name *" value={wardForm.name} onChange={(e) => setWardForm({ ...wardForm, name: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+            <select value={wardForm.wardType} onChange={(e) => setWardForm({ ...wardForm, wardType: e.target.value })} className="px-3 py-2 rounded-lg border text-sm bg-white">
+              {['GENERAL', 'PRIVATE', 'SEMI_PRIVATE', 'ICU', 'SPECIAL', 'EMERGENCY', 'FEMALE', 'MALE'].map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+            <input placeholder="Floor (optional)" value={wardForm.floor} onChange={(e) => setWardForm({ ...wardForm, floor: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+            <input type="number" min="0" placeholder="Daily Rate" value={wardForm.dailyRate} onChange={(e) => setWardForm({ ...wardForm, dailyRate: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+            <button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Add Ward</button>
+          </form>
+
+          <div className="space-y-3 pt-2 border-t">
+            {wards.map((w) => {
+              const bf = bedForm[w.id] || { bedNumber: '', roomNumber: '', bedCategory: '' };
+              return (
+                <div key={w.id} className="rounded-lg border p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="font-medium text-slate-800">
+                      {w.name} <span className="text-xs text-slate-500">({w.wardType}) • {w.beds.length} beds</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {w.beds.map((b) => (
+                      <span key={b.id} className={`px-2 py-0.5 rounded text-xs border inline-flex items-center gap-1 ${bedColor(b.status)}`}>
+                        {b.bedNumber}
+                        {b.status === 'OCCUPIED' ? (
+                          <span className="text-[10px]">(Occupied)</span>
+                        ) : (
+                          <select
+                            value={b.status}
+                            onChange={(e) => handleBedStatus(b.id, e.target.value)}
+                            className="text-[10px] bg-transparent border-none outline-none cursor-pointer"
+                          >
+                            <option value="AVAILABLE">Available</option>
+                            <option value="RESERVED">Reserved</option>
+                            <option value="MAINTENANCE">Maintenance</option>
+                          </select>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                  <form onSubmit={(e) => handleCreateBed(e, w.id)} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+                    <input required placeholder="Bed No *" value={bf.bedNumber} onChange={(e) => setBedForm((prev) => ({ ...prev, [w.id]: { ...bf, bedNumber: e.target.value } }))} className="px-2.5 py-1.5 rounded border text-xs" />
+                    <input placeholder="Room (optional)" value={bf.roomNumber} onChange={(e) => setBedForm((prev) => ({ ...prev, [w.id]: { ...bf, roomNumber: e.target.value } }))} className="px-2.5 py-1.5 rounded border text-xs" />
+                    <input placeholder="Category (e.g. General/Special)" value={bf.bedCategory} onChange={(e) => setBedForm((prev) => ({ ...prev, [w.id]: { ...bf, bedCategory: e.target.value } }))} className="px-2.5 py-1.5 rounded border text-xs" />
+                    <button type="submit" className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold">Add Bed</button>
+                  </form>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {showAdmit && (
         <form onSubmit={handleAdmit} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4">

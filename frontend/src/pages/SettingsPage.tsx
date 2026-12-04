@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
@@ -10,6 +10,44 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file.');
+      return;
+    }
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 256;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/png');
+        setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     setForm(hospital);
@@ -176,6 +214,44 @@ export function SettingsPage() {
               }
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Hospital Logo
+            </label>
+            <div className="flex items-center gap-4">
+              {form.logoUrl ? (
+                <img
+                  src={form.logoUrl}
+                  alt="Hospital logo preview"
+                  className="w-16 h-16 object-contain rounded border border-slate-200 bg-white"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded border border-dashed border-slate-300 bg-slate-50" />
+              )}
+              <div className="flex flex-col gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleLogoChange}
+                  className="text-sm"
+                />
+                {form.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm({ ...form, logoUrl: '' });
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                    className="text-xs text-red-600 hover:text-red-700 font-medium self-start"
+                  >
+                    Remove logo
+                  </button>
+                )}
+                <p className="text-xs text-slate-400">PNG or JPG, under 1.5 MB.</p>
+              </div>
+            </div>
           </div>
         </div>
 

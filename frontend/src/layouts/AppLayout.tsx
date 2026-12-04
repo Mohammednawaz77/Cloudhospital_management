@@ -83,6 +83,8 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
     { label: 'User Management', to: '/users', icon: UserCog, permission: 'users:manage' },
     { label: 'Doctors & Staff', to: '/staff', icon: UserCheck, permission: 'staff:manage' },
     { label: 'Departments', to: '/doctors', icon: Stethoscope, permission: 'doctors:read' },
+    { label: 'Laboratory', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
+    { label: 'Ward & Bed Setup', to: '/ward-setup', icon: BedDouble, permission: 'ipd:write' },
     { label: 'Hospital Settings', to: '/settings', icon: Settings, permission: 'settings:manage' },
   ],
 };

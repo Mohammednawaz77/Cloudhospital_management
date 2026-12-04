@@ -143,7 +143,7 @@ model HospitalSetting {
   phone              String   @db.VarChar(30)
   email              String?  @db.VarChar(120)
   website            String?  @db.VarChar(150)
-  logoUrl            String?  @map("logo_url") @db.VarChar(500)
+  logoUrl            String?  @map("logo_url") @db.Text
   currencyCode       String   @default("INR") @map("currency_code") @db.VarChar(10)
   currencySymbol     String   @default("₹") @map("currency_symbol") @db.VarChar(10)
   timezone           String   @default("Asia/Kolkata") @db.VarChar(60)

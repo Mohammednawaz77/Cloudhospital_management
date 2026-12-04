@@ -11,7 +11,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 const wardSchema = z.object({
   code: z.string().min(2).max(30),
   name: z.string().min(2).max(100),
-  wardType: z.enum(['GENERAL', 'PRIVATE', 'SEMI_PRIVATE', 'ICU']),
+  wardType: z.enum(['GENERAL', 'PRIVATE', 'SEMI_PRIVATE', 'ICU', 'SPECIAL', 'EMERGENCY', 'FEMALE', 'MALE']),
   floor: z.string().optional(),
   dailyRate: z.coerce.number().min(0),
 });

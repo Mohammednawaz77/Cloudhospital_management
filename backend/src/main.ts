@@ -10,7 +10,7 @@ import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 const express = require('express');
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
 
   const expressApp = app.getHttpAdapter().getInstance();
@@ -18,6 +18,8 @@ async function bootstrap() {
 
   app.use(helmet());
   app.use(cookieParser());
+  app.use(express.json({ limit: '3mb' }));
+  app.use(express.urlencoded({ limit: '3mb', extended: true }));
 
   const corsOrigin = config.get<string>('CORS_ORIGIN', 'http://localhost:5173');
   app.enableCors({

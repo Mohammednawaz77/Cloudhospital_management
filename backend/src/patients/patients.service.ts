@@ -2,7 +2,6 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { generateCode } from '../common/utils/code-generator';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -28,6 +27,28 @@ export class PatientsService {
       select: { id: true },
     });
     return doc?.id ?? null;
+  }
+
+  private async nextPatientCode(): Promise<string> {
+    const existing = await this.prisma.patient.findMany({
+      where: { patientCode: { startsWith: 'PAT-' } },
+      select: { patientCode: true },
+    });
+    let max = 0;
+    for (const p of existing) {
+      const m = /^PAT-(\d+)$/.exec(p.patientCode);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > max) max = n;
+      }
+    }
+    let n = max + 1;
+    let code = `PAT-${String(n).padStart(3, '0')}`;
+    while (await this.prisma.patient.findFirst({ where: { patientCode: code }, select: { id: true } })) {
+      n += 1;
+      code = `PAT-${String(n).padStart(3, '0')}`;
+    }
+    return code;
   }
 
   async list(search?: string, gender?: string, actor?: AuthenticatedUser, limit?: number) {
@@ -248,7 +269,7 @@ export class PatientsService {
 
     const patient = await this.prisma.patient.create({
       data: {
-        patientCode: generateCode('PAT'),
+        patientCode: await this.nextPatientCode(),
         firstName: input.firstName.trim(),
         lastName: input.lastName.trim(),
         gender: input.gender,

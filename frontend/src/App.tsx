@@ -13,6 +13,7 @@ const ReceptionPage = lazy(() => import('./pages/ReceptionPage').then((m) => ({ 
 const OpdPage = lazy(() => import('./pages/OpdPage').then((m) => ({ default: m.OpdPage })));
 const DoctorsPage = lazy(() => import('./pages/DoctorsPage').then((m) => ({ default: m.DoctorsPage })));
 const IpdPage = lazy(() => import('./pages/IpdPage').then((m) => ({ default: m.IpdPage })));
+const WardSetupPage = lazy(() => import('./pages/WardSetupPage').then((m) => ({ default: m.WardSetupPage })));
 const LaboratoryPage = lazy(() => import('./pages/LaboratoryPage').then((m) => ({ default: m.LaboratoryPage })));
 const PharmacyPage = lazy(() => import('./pages/PharmacyPage').then((m) => ({ default: m.PharmacyPage })));
 const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
@@ -110,6 +111,7 @@ export function App() {
               <Route path="opd" element={<PermissionRoute permission="opd:read"><OpdPage /></PermissionRoute>} />
               <Route path="doctors" element={<PermissionRoute permission="doctors:read"><DoctorsPage /></PermissionRoute>} />
               <Route path="ipd" element={<PermissionRoute permission="ipd:read"><IpdPage /></PermissionRoute>} />
+              <Route path="ward-setup" element={<PermissionRoute permission="ipd:write"><WardSetupPage /></PermissionRoute>} />
               <Route path="laboratory" element={<PermissionRoute permission="lab:catalog_read"><LaboratoryPage /></PermissionRoute>} />
               <Route path="pharmacy" element={<PermissionRoute permission="pharmacy:read"><PharmacyPage /></PermissionRoute>} />
               <Route path="inventory" element={<PermissionRoute permission="inventory:read"><InventoryPage /></PermissionRoute>} />
