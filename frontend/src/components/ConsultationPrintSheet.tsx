@@ -18,92 +18,110 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
 
   const patientFullName = `${visit.patient.firstName} ${visit.patient.lastName}`.trim();
   const visitDate = new Date(visit.appointment.scheduledAt);
+  const doctorQual = [visit.doctor.qualification, visit.doctor.specialization]
+    .filter(Boolean)
+    .join(' — ');
 
   return (
-    <div className="hidden print:flex a4-print-sheet flex-col justify-between bg-white text-slate-900 text-[11pt] leading-tight">
-      {/* TOP HEADER */}
-      <div>
-        <div className="border-b-2 border-slate-900 pb-2 flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            {hospital.logoUrl && (
-              <img
-                src={hospital.logoUrl}
-                alt={hospital.hospitalName}
-                className="w-16 h-16 object-contain shrink-0"
-              />
-            )}
-            <div>
-              <h1 className="text-xl font-bold tracking-tight uppercase text-slate-900 leading-tight">
-                {hospital.hospitalName}
-              </h1>
-              {addressParts.length > 0 && (
-                <p className="text-[10pt] text-slate-700 leading-tight">{addressParts.join(', ')}</p>
-              )}
-              <p className="text-[10pt] text-slate-700 leading-tight">
-                {hospital.phone ? `Phone: ${hospital.phone}` : ''}
-                {hospital.registrationNumber ? `  |  Reg No: ${hospital.registrationNumber}` : ''}
-              </p>
-            </div>
-          </div>
-          <div className="text-right shrink-0">
-            <div className="text-[10pt] font-bold uppercase tracking-wider border border-slate-900 px-2 py-0.5">
-              PATIENT RECEIPT / PRESCRIPTION SHEET
-            </div>
-            <div className="text-[9.5pt] text-slate-600 mt-0.5">
-              Date: {visitDate.toLocaleDateString()} {visitDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </div>
-          </div>
+    <div className="hidden print:flex a4-print-sheet flex-col bg-white text-slate-900">
+      {/* CENTERED BRANDING HEADER */}
+      <div className="text-center">
+        {hospital.logoUrl && (
+          <img
+            src={hospital.logoUrl}
+            alt={hospital.hospitalName}
+            className="w-14 h-14 object-contain mx-auto mb-2"
+          />
+        )}
+        <h1 className="text-3xl font-extrabold tracking-[3px] uppercase text-[#1e3a5f] leading-none">
+          {hospital.hospitalName}
+        </h1>
+        <div className="mt-1 text-[13px] tracking-[6px] font-semibold uppercase text-[#24527f]">
+          Super Speciality
         </div>
+        {addressParts.length > 0 && (
+          <p className="mt-3 text-[12.5px] text-slate-600 leading-snug">
+            {addressParts.join(', ')}
+          </p>
+        )}
+        {hospital.phone && (
+          <p className="text-[12.5px] text-slate-600 leading-snug">Phone: {hospital.phone}</p>
+        )}
+      </div>
 
-        {/* PATIENT, DOCTOR & FEE DETAILS */}
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-b border-slate-400 py-2 text-[10.5pt]">
-          <div>
-            <span className="font-semibold">Patient Name:</span> {patientFullName}
-          </div>
-          <div>
-            <span className="font-semibold">Patient ID:</span>{' '}
-            <span className="font-mono font-semibold">{visit.patient.patientCode}</span>
-          </div>
-          <div>
-            <span className="font-semibold">Age / Gender:</span>{' '}
-            {visit.patient.ageYears !== null ? `${visit.patient.ageYears} yrs` : 'N/A'} / {visit.patient.gender}
-          </div>
-          <div>
-            <span className="font-semibold">Mobile:</span> {visit.patient.phone}
-          </div>
-          <div>
-            <span className="font-semibold">Doctor:</span>{' '}
-            <span className="font-bold">{visit.doctor.name}</span>
-          </div>
-          <div>
-            <span className="font-semibold">Department:</span>{' '}
-            {visit.doctor.departmentName}
-            {visit.doctor.specialization ? ` (${visit.doctor.specialization})` : ''}
-          </div>
+      <div className="h-[2px] bg-gradient-to-r from-transparent via-[#1e3a5f] to-transparent my-4" />
+
+      {/* DOCTOR DETAILS (first) + DATE */}
+      <div className="flex items-baseline justify-between gap-3 mb-3">
+        <div className="flex items-baseline gap-3">
+          <span className="text-[11px] tracking-[1.5px] font-bold text-[#1e3a5f]">DOCTOR</span>
+          <span className="text-[17px] font-bold">{visit.doctor.name}</span>
+          {doctorQual && <span className="text-[12.5px] text-slate-600">{doctorQual}</span>}
+        </div>
+        <div className="text-[12.5px]">
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Date</span>
+          <span>{visitDate.toLocaleDateString()}</span>
         </div>
       </div>
 
-      {/* LARGE BLANK WRITING AREA FOR HANDWRITTEN PRESCRIPTION */}
-      <div className="flex-1 flex flex-col pt-2 pb-1">
-        <div className="text-[11pt] font-bold uppercase tracking-wider text-slate-700 mb-1">
-          DOCTOR&apos;S PRESCRIPTION
+      {/* PATIENT DETAILS */}
+      <div className="grid grid-cols-3 gap-x-6 gap-y-1.5 text-[12.5px]">
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Patient</span>
+          <span>{patientFullName}</span>
         </div>
-        <div className="flex-1 border border-slate-300 rounded-sm p-2">
-          {/* Intentionally blank for doctor's handwritten prescription */}
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Patient ID</span>
+          <span className="font-mono font-semibold">{visit.patient.patientCode}</span>
+        </div>
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Age</span>
+          <span>{visit.patient.ageYears !== null ? `${visit.patient.ageYears} yrs` : 'N/A'}</span>
+        </div>
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Gender</span>
+          <span>{visit.patient.gender}</span>
+        </div>
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Mobile</span>
+          <span>{visit.patient.phone}</span>
+        </div>
+        <div>
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Department</span>
+          <span>{visit.doctor.departmentName}</span>
         </div>
       </div>
 
-      {/* BOTTOM SIGNATURE & DATE */}
-      <div className="pt-2 flex items-end justify-end text-[10pt]">
-        <div className="flex items-end gap-12">
-          <div>
-            <div className="w-36 border-b border-slate-800 mb-0.5" />
-            <div className="text-[9pt] font-semibold text-center">Date</div>
+      {/* VITALS (left) + PRESCRIPTION AREA */}
+      <div className="flex-1 grid grid-cols-[132px_1fr] gap-6 mt-5">
+        <div className="border-r border-dashed border-slate-300 pr-4">
+          <h3 className="text-[11px] tracking-[1.5px] font-bold text-[#1e3a5f] mb-4">VITALS</h3>
+          <div className="mb-5">
+            <div className="text-[11.5px] font-semibold mb-3">Height</div>
+            <div className="border-b border-dotted border-slate-400" />
           </div>
-          <div>
-            <div className="w-44 border-b border-slate-800 mb-0.5" />
-            <div className="text-[9pt] font-semibold text-center">Doctor&apos;s Signature</div>
+          <div className="mb-5">
+            <div className="text-[11.5px] font-semibold mb-3">Weight</div>
+            <div className="border-b border-dotted border-slate-400" />
           </div>
+          <div className="mb-5">
+            <div className="text-[11.5px] font-semibold mb-3">SpO2</div>
+            <div className="border-b border-dotted border-slate-400" />
+          </div>
+        </div>
+
+        <div className="relative">
+          <span className="absolute left-0 top-1/2 -translate-y-1/2 font-serif text-[44px] font-bold text-[#1e3a5f]">
+            &#8478;
+          </span>
+        </div>
+      </div>
+
+      {/* SIGNATURE (bottom right) */}
+      <div className="flex justify-end mt-6">
+        <div className="text-center text-[11.5px] text-slate-600">
+          <div className="w-52 border-t border-slate-400 mb-1" />
+          Doctor&apos;s Signature
         </div>
       </div>
     </div>

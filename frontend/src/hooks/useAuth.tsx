@@ -6,7 +6,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   hospital: HospitalSettings;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshHospital: () => Promise<void>;
@@ -54,10 +54,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [refreshUser, refreshHospital]);
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string, rememberMe = false) => {
     const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, rememberMe }),
     });
     if (data.csrfToken) setCsrfToken(data.csrfToken);
     setUser(data.user);

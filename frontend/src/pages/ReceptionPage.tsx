@@ -3,6 +3,7 @@ import { BedDouble, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Printer
 import { apiFetch, ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { ConsultationPrintSheet } from '../components/ConsultationPrintSheet';
+import { Autocomplete } from '../components/Autocomplete';
 import { formatDoctorName } from '../utils/doctorName';
 
 interface DoctorOption {
@@ -435,21 +436,23 @@ export function ReceptionPage() {
         {mode === 'existing' ? (
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Select Existing Patient *
+              Search Existing Patient *
             </label>
-            <select
+            <Autocomplete<PatientOption>
               required
               value={existingPatientId}
-              onChange={(e) => setExistingPatientId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm bg-white"
-            >
-              <option value="">Search / Select Patient...</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.firstName} {p.lastName} ({p.patientCode}) — {p.phone}
-                </option>
-              ))}
-            </select>
+              onChange={setExistingPatientId}
+              fetchItems={(q) =>
+                apiFetch<PatientOption[]>(`/patients?search=${encodeURIComponent(q)}&limit=20`)
+              }
+              getId={(p) => p.id}
+              getLabel={(p) => `${p.firstName} ${p.lastName}`}
+              getSubLabel={(p) => `${p.patientCode} • ${p.phone}`}
+              placeholder="Type name, Patient ID or mobile number..."
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Suggestions appear as you type (name, Patient ID or mobile).
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

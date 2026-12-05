@@ -14,6 +14,7 @@ const createInvoiceSchema = z.object({
   invoiceType: z.enum(['OPD', 'IPD', 'LAB', 'PHARMACY']),
   discount: z.coerce.number().min(0).optional(),
   taxPercent: z.coerce.number().min(0).max(100).optional(),
+  issuedAt: z.string().optional(),
   items: z.array(
     z.object({
       description: z.string().min(1),
@@ -62,8 +63,8 @@ export class BillingController {
 
   @Get('invoices')
   @RequirePermissions('billing:read')
-  async listInvoices(@Query('status') status?: string) {
-    return this.billingService.listInvoices(status);
+  async listInvoices(@Query('status') status?: string, @Query('patientId') patientId?: string) {
+    return this.billingService.listInvoices(status, patientId);
   }
 
   @Post('invoices')

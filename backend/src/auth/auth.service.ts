@@ -21,6 +21,7 @@ export class AuthService {
     password: string,
     ipAddress?: string,
     userAgent?: string,
+    rememberMe = false,
   ) {
     const normalizedUsername = username.trim().toLowerCase();
 
@@ -91,7 +92,9 @@ export class AuthService {
     const rawToken = randomBytes(48).toString('hex');
     const csrfToken = randomBytes(24).toString('hex');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const ttlHours = Number(this.config.get<string>('SESSION_TTL_HOURS', '12'));
+    const ttlHours = rememberMe
+      ? Number(this.config.get<string>('REMEMBER_TTL_HOURS', '720'))
+      : Number(this.config.get<string>('SESSION_TTL_HOURS', '12'));
     const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
     await this.prisma.$transaction([

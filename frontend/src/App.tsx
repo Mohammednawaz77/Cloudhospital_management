@@ -10,6 +10,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ 
 const PatientsPage = lazy(() => import('./pages/PatientsPage').then((m) => ({ default: m.PatientsPage })));
 const AppointmentsPage = lazy(() => import('./pages/AppointmentsPage').then((m) => ({ default: m.AppointmentsPage })));
 const ReceptionPage = lazy(() => import('./pages/ReceptionPage').then((m) => ({ default: m.ReceptionPage })));
+const ReceptionBillingPage = lazy(() => import('./pages/ReceptionBillingPage').then((m) => ({ default: m.ReceptionBillingPage })));
 const OpdPage = lazy(() => import('./pages/OpdPage').then((m) => ({ default: m.OpdPage })));
 const DoctorsPage = lazy(() => import('./pages/DoctorsPage').then((m) => ({ default: m.DoctorsPage })));
 const IpdPage = lazy(() => import('./pages/IpdPage').then((m) => ({ default: m.IpdPage })));
@@ -108,6 +109,7 @@ export function App() {
               <Route path="patients" element={<PermissionRoute permission="patients:read"><PatientsPage /></PermissionRoute>} />
               <Route path="appointments" element={<PermissionRoute permission="appointments:read"><AppointmentsPage /></PermissionRoute>} />
               <Route path="reception" element={<PermissionRoute permission="reception:manage"><ReceptionPage /></PermissionRoute>} />
+              <Route path="reception-billing" element={<PermissionRoute permission="billing:write"><ReceptionBillingPage /></PermissionRoute>} />
               <Route path="opd" element={<PermissionRoute permission="opd:read"><OpdPage /></PermissionRoute>} />
               <Route path="doctors" element={<PermissionRoute permission="doctors:read"><DoctorsPage /></PermissionRoute>} />
               <Route path="ipd" element={<PermissionRoute permission="ipd:read"><IpdPage /></PermissionRoute>} />

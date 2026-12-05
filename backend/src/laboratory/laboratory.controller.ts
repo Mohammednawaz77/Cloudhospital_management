@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { LaboratoryService } from './laboratory.service';
@@ -7,6 +7,24 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+
+const createCategorySchema = z.object({
+  code: z.string().min(2).max(30),
+  name: z.string().min(2).max(100),
+  description: z.string().optional(),
+});
+
+const updateCategorySchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  description: z.string().optional(),
+});
+
+const updateTestSchema = z.object({
+  name: z.string().min(2).max(150).optional(),
+  price: z.coerce.number().min(0).optional(),
+  sampleType: z.string().min(2).max(60).optional(),
+  isActive: z.boolean().optional(),
+});
 
 const createTestSchema = z.object({
   categoryId: z.string().uuid(),
@@ -61,16 +79,48 @@ const verifySchema = z.object({
 export class LaboratoryController {
   constructor(private readonly labService: LaboratoryService) {}
 
+  private assertLabStaff(actor: AuthenticatedUser) {
+    const lab = actor.roles.includes('LAB_TECHNICIAN') || actor.roles.includes('LAB_ADMIN');
+    if (!lab) throw new ForbiddenException('Only authorized laboratory staff can perform this operation');
+  }
+
   @Get('categories')
   @RequirePermissions('lab:catalog_read')
   async listCategories() {
     return this.labService.listCategories();
   }
 
+  @Post('categories')
+  @RequirePermissions('lab:catalog_write')
+  async createCategory(
+    @Body(new ZodValidationPipe(createCategorySchema)) body: z.infer<typeof createCategorySchema>,
+  ) {
+    return this.labService.createCategory(body);
+  }
+
+  @Patch('categories/:id')
+  @RequirePermissions('lab:catalog_write')
+  async updateCategory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateCategorySchema)) body: z.infer<typeof updateCategorySchema>,
+  ) {
+    return this.labService.updateCategory(id, body);
+  }
+
+  @Patch('tests/:id')
+  @RequirePermissions('lab:catalog_write')
+  async updateTest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateTestSchema)) body: z.infer<typeof updateTestSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.labService.updateTest(id, body, actor.id);
+  }
+
   @Get('tests')
   @RequirePermissions('lab:catalog_read')
-  async listTests() {
-    return this.labService.listTests();
+  async listTests(@Query('search') search?: string) {
+    return this.labService.listTests(search);
   }
 
   @Post('tests')
@@ -87,8 +137,57 @@ export class LaboratoryController {
   async listOrders(
     @CurrentUser() actor: AuthenticatedUser,
     @Query('status') status?: string,
+    @Query('take') take?: string,
+    @Query('skip') skip?: string,
+    @Query('withResults') withResults?: string,
   ) {
-    return this.labService.listOrders(status, actor);
+    return this.labService.listOrders(status, actor, {
+      take: take ? Number(take) : undefined,
+      skip: skip ? Number(skip) : undefined,
+      withResults: withResults === 'true',
+    });
+  }
+
+  @Get('orders/:id')
+  @RequirePermissions('lab:catalog_read')
+  async getOrderDetail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.labService.getOrderDetail(id, actor);
+  }
+
+  @Get('finance/summary')
+  @RequirePermissions('billing:read')
+  async financeSummary(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.labService.getFinanceSummary(from, to);
+  }
+
+  @Get('finance/orders.csv')
+  @RequirePermissions('billing:read')
+  async financeOrdersCsv(@Query('from') from?: string, @Query('to') to?: string, @Res() res?: Response) {
+    const csv = await this.labService.getFinanceOrdersCsv(from, to);
+    res!.setHeader('Content-Type', 'text/csv');
+    res!.setHeader('Content-Disposition', 'attachment; filename="lab_orders.csv"');
+    res!.send(csv);
+  }
+
+  @Get('finance/test-wise.csv')
+  @RequirePermissions('billing:read')
+  async financeTestWiseCsv(@Query('from') from?: string, @Query('to') to?: string, @Res() res?: Response) {
+    const csv = await this.labService.getFinanceTestWiseCsv(from, to);
+    res!.setHeader('Content-Type', 'text/csv');
+    res!.setHeader('Content-Disposition', 'attachment; filename="lab_test_wise.csv"');
+    res!.send(csv);
+  }
+
+  @Get('finance/invoices.csv')
+  @RequirePermissions('billing:read')
+  async financeInvoicesCsv(@Query('from') from?: string, @Query('to') to?: string, @Res() res?: Response) {
+    const csv = await this.labService.getFinanceInvoicesCsv(from, to);
+    res!.setHeader('Content-Type', 'text/csv');
+    res!.setHeader('Content-Disposition', 'attachment; filename="lab_invoices.csv"');
+    res!.send(csv);
   }
 
   @Patch('orders/:id/cancel')
@@ -98,6 +197,7 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.cancelOrder(id, actor.id, req.ip);
   }
 
@@ -108,6 +208,7 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.createOrder(body, actor.id, req.ip);
   }
 
@@ -118,6 +219,7 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.collectSample(body.labOrderId, body.sampleType, actor.id, req.ip);
   }
 
@@ -128,6 +230,7 @@ export class LaboratoryController {
     @Body(new ZodValidationPipe(sampleStatusSchema)) body: z.infer<typeof sampleStatusSchema>,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.updateSampleStatus(id, body.status, body.rejectionReason, actor.id);
   }
 
@@ -138,6 +241,7 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.enterResults(body, actor.id, req.ip);
   }
 
@@ -149,6 +253,7 @@ export class LaboratoryController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    this.assertLabStaff(actor);
     return this.labService.verifyResult(id, body.decision, body.comments, actor, req.ip);
   }
 

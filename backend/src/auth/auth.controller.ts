@@ -25,6 +25,7 @@ import {
 const loginSchema = z.object({
   username: z.string().min(2).max(50),
   password: z.string().min(4).max(128),
+  rememberMe: z.boolean().optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -59,6 +60,7 @@ export class AuthController {
       body.password,
       req.ip,
       req.headers['user-agent'],
+      body.rememberMe ?? false,
     );
 
     const cookieName = this.config.get<string>('SESSION_COOKIE_NAME', 'ch_sid');
@@ -68,22 +70,31 @@ export class AuthController {
       'COOKIE_SAME_SITE',
       cookieSecure ? 'none' : 'lax',
     );
-
-    res.cookie(cookieName, result.rawToken, {
+    const baseCookie = {
       httpOnly: true,
       secure: cookieSecure,
       sameSite,
-      expires: result.expiresAt,
       path: '/',
-    });
+    } as const;
 
-    res.cookie('ch_csrf', result.csrfToken, {
-      httpOnly: false,
-      secure: cookieSecure,
-      sameSite,
-      expires: result.expiresAt,
-      path: '/',
-    });
+    if (body.rememberMe) {
+      res.cookie(cookieName, result.rawToken, { ...baseCookie, expires: result.expiresAt });
+      res.cookie('ch_csrf', result.csrfToken, {
+        httpOnly: false,
+        secure: cookieSecure,
+        sameSite,
+        expires: result.expiresAt,
+        path: '/',
+      });
+    } else {
+      res.cookie(cookieName, result.rawToken, baseCookie);
+      res.cookie('ch_csrf', result.csrfToken, {
+        httpOnly: false,
+        secure: cookieSecure,
+        sameSite,
+        path: '/',
+      });
+    }
 
     return { user: result.user, csrfToken: result.csrfToken };
   }

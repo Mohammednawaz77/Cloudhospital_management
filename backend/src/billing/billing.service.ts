@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
@@ -25,9 +26,12 @@ export class BillingService {
     return this.prisma.paymentMethod.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } });
   }
 
-  async listInvoices(status?: string) {
+  async listInvoices(status?: string, patientId?: string) {
+    const where: Prisma.InvoiceWhereInput = {};
+    if (status) where.status = status;
+    if (patientId) where.patientId = patientId;
     return this.prisma.invoice.findMany({
-      where: status ? { status } : {},
+      where,
       orderBy: { issuedAt: 'desc' },
       take: 100,
       include: {
@@ -46,6 +50,7 @@ export class BillingService {
       invoiceType: string;
       discount?: number;
       taxPercent?: number;
+      issuedAt?: string;
       items: Array<{ description: string; itemType: string; quantity: number; unitPrice: number }>;
     },
     actor: AuthenticatedUser,
@@ -77,6 +82,7 @@ export class BillingService {
         paidAmount: 0,
         status: 'ISSUED',
         issuedById: actor.id,
+        issuedAt: input.issuedAt ? new Date(input.issuedAt) : undefined,
         items: {
           create: input.items.map((i) => ({
             description: i.description,

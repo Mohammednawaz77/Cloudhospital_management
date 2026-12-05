@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
+import { istDayBounds } from '../common/utils/hospital-date';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -18,9 +19,62 @@ export class LaboratoryService {
     return this.prisma.labCategory.findMany({ orderBy: { name: 'asc' } });
   }
 
-  async listTests() {
+  async createCategory(input: { code: string; name: string; description?: string }) {
+    return this.prisma.labCategory.create({
+      data: {
+        code: input.code.trim().toUpperCase(),
+        name: input.name.trim(),
+        description: input.description || null,
+      },
+    });
+  }
+
+  async updateCategory(id: string, input: { name?: string; description?: string }) {
+    return this.prisma.labCategory.update({
+      where: { id },
+      data: { name: input.name?.trim(), description: input.description },
+    });
+  }
+
+  async updateTest(
+    id: string,
+    input: { name?: string; price?: number; sampleType?: string; isActive?: boolean },
+    actorId?: string,
+  ) {
+    const before = await this.prisma.labTest.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Lab test not found');
+    const updated = await this.prisma.labTest.update({
+      where: { id },
+      data: {
+        name: input.name,
+        price: input.price,
+        sampleType: input.sampleType,
+        isActive: input.isActive,
+      },
+    });
+    if (actorId && input.price !== undefined && input.price !== Number(before.price)) {
+      await this.audit.log({
+        userId: actorId,
+        action: 'LAB_TEST_PRICE_CHANGED',
+        entityType: 'lab_test',
+        entityId: id,
+        metadata: { oldPrice: Number(before.price), newPrice: input.price },
+      });
+    }
+    return updated;
+  }
+
+  async listTests(search?: string) {
+    const where: Prisma.LabTestWhereInput = { isActive: true };
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { code: { contains: q, mode: 'insensitive' } },
+      ];
+    }
     return this.prisma.labTest.findMany({
-      where: { isActive: true },
+      where,
       orderBy: { name: 'asc' },
       include: {
         category: true,
@@ -72,7 +126,11 @@ export class LaboratoryService {
     return test;
   }
 
-  async listOrders(status?: string, actor?: AuthenticatedUser) {
+  async listOrders(
+    status?: string,
+    actor?: AuthenticatedUser,
+    opts?: { take?: number; skip?: number; withResults?: boolean },
+  ) {
     const where: Prisma.LabOrderWhereInput = status ? { status } : {};
     if (
       actor &&
@@ -84,10 +142,33 @@ export class LaboratoryService {
       where.orderedById = actor.id;
     }
 
+    const take = Math.min(Math.max(opts?.take ?? 50, 1), 100);
+    const itemInclude: Prisma.LabOrderItemInclude = {
+      labTest: { include: { parameters: { orderBy: { displayOrder: 'asc' } } } },
+    };
+    if (opts?.withResults) {
+      itemInclude.results = {
+        orderBy: { version: 'desc' },
+        include: { parameters: { include: { labTestParameter: true } }, verifications: true },
+      };
+    }
+
     return this.prisma.labOrder.findMany({
       where,
       orderBy: { orderedAt: 'desc' },
-      take: 100,
+      take,
+      skip: opts?.skip ?? 0,
+      include: {
+        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, gender: true, ageYears: true } },
+        samples: true,
+        items: { include: itemInclude },
+      },
+    });
+  }
+
+  async getOrderDetail(id: string, actor?: AuthenticatedUser) {
+    const order = await this.prisma.labOrder.findUnique({
+      where: { id },
       include: {
         patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, gender: true, ageYears: true } },
         samples: true,
@@ -96,15 +177,152 @@ export class LaboratoryService {
             labTest: { include: { parameters: { orderBy: { displayOrder: 'asc' } } } },
             results: {
               orderBy: { version: 'desc' },
-              include: {
-                parameters: { include: { labTestParameter: true } },
-                verifications: true,
-              },
+              include: { parameters: { include: { labTestParameter: true } }, verifications: true },
             },
           },
         },
       },
     });
+    if (!order) throw new NotFoundException('Lab order not found');
+    if (
+      actor &&
+      actor.roles.includes('DOCTOR') &&
+      !actor.roles.includes('SUPER_ADMIN') &&
+      !actor.roles.includes('LAB_ADMIN') &&
+      !actor.roles.includes('LAB_TECHNICIAN') &&
+      order.orderedById !== actor.id
+    ) {
+      throw new ForbiddenException('You are not authorized to view this lab order');
+    }
+    return order;
+  }
+
+  async getFinanceSummary(from?: string, to?: string) {
+    const fromDate = from ? new Date(from) : undefined;
+    const toDate = to ? new Date(to) : undefined;
+    const { start: todayStart, end: todayEnd } = istDayBounds();
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+    const invWhere: Prisma.InvoiceWhereInput = { invoiceType: 'LAB' };
+    if (fromDate || toDate) {
+      invWhere.issuedAt = {};
+      if (fromDate) invWhere.issuedAt.gte = fromDate;
+      if (toDate) invWhere.issuedAt.lte = toDate;
+    }
+
+    const [invoices, orderCounts, todayInvoices, monthInvoices] = await Promise.all([
+      this.prisma.invoice.findMany({ where: invWhere, select: { totalAmount: true, paidAmount: true } }),
+      this.prisma.labOrder.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.invoice.findMany({ where: { invoiceType: 'LAB', issuedAt: { gte: todayStart, lt: todayEnd } }, select: { totalAmount: true, paidAmount: true } }),
+      this.prisma.invoice.findMany({ where: { invoiceType: 'LAB', issuedAt: { gte: monthStart } }, select: { totalAmount: true, paidAmount: true } }),
+    ]);
+
+    const sum = (rows: Array<{ totalAmount: unknown; paidAmount: unknown }>) =>
+      rows.reduce(
+        (acc, r) => {
+          acc.billed += Number(r.totalAmount);
+          acc.paid += Number(r.paidAmount);
+          return acc;
+        },
+        { billed: 0, paid: 0 },
+      );
+
+    const totals = sum(invoices);
+    const today = sum(todayInvoices);
+    const month = sum(monthInvoices);
+    const countOf = (s: string) => orderCounts.find((o) => o.status === s)?._count._all ?? 0;
+    const totalOrders = orderCounts.reduce((s, o) => s + o._count._all, 0);
+    const completed = countOf('COMPLETED') + countOf('VERIFIED');
+    const pending = countOf('ORDERED') + countOf('SAMPLE_COLLECTED') + countOf('PROCESSING');
+
+    return {
+      range: { from: from ?? null, to: to ?? null },
+      billed: totals.billed,
+      paid: totals.paid,
+      outstanding: Math.max(0, totals.billed - totals.paid),
+      todayRevenue: today.paid,
+      todayBilled: today.billed,
+      monthRevenue: month.paid,
+      monthBilled: month.billed,
+      totalOrders,
+      completedOrders: completed,
+      pendingOrders: pending,
+    };
+  }
+
+  async getFinanceOrdersCsv(from?: string, to?: string): Promise<string> {
+    const where: Prisma.LabOrderWhereInput = {};
+    if (from || to) {
+      where.orderedAt = {};
+      if (from) where.orderedAt.gte = new Date(from);
+      if (to) where.orderedAt.lte = new Date(to);
+    }
+    const orders = await this.prisma.labOrder.findMany({
+      where,
+      orderBy: { orderedAt: 'desc' },
+      take: 1000,
+      include: {
+        patient: { select: { patientCode: true, firstName: true, lastName: true } },
+        items: { include: { labTest: { select: { name: true, code: true } } } },
+      },
+    });
+    const rows = ['OrderNumber,PatientID,PatientName,OrderDate,Status,TestsBilled,AmountBilled,VerificationStatus'];
+    for (const o of orders) {
+      const billed = o.items.reduce((s, i) => s + Number(i.price), 0);
+      const verified = o.items.length > 0 && o.items.every((i) => i.status === 'VERIFIED');
+      const tests = o.items.map((i) => `${i.labTest.name} (${i.labTest.code})`).join('; ');
+      rows.push(
+        [o.orderNumber, o.patient.patientCode, `${o.patient.firstName} ${o.patient.lastName}`, o.orderedAt.toISOString(), o.status, tests, billed.toFixed(2), verified ? 'VERIFIED' : 'PENDING'].join(','),
+      );
+    }
+    return rows.join('\n');
+  }
+
+  async getFinanceTestWiseCsv(from?: string, to?: string): Promise<string> {
+    const where: Prisma.LabOrderWhereInput = {};
+    if (from || to) {
+      where.orderedAt = {};
+      if (from) where.orderedAt.gte = new Date(from);
+      if (to) where.orderedAt.lte = new Date(to);
+    }
+    const items = await this.prisma.labOrderItem.findMany({
+      where: { labOrder: where },
+      include: { labTest: { select: { name: true, code: true } } },
+    });
+    const map = new Map<string, { code: string; count: number; revenue: number }>();
+    for (const it of items) {
+      const key = it.labTest.code;
+      const cur = map.get(key) || { code: it.labTest.code, count: 0, revenue: 0 };
+      cur.count += 1;
+      cur.revenue += Number(it.price);
+      map.set(key, cur);
+    }
+    const rows = ['TestCode,TestName,OrdersCount,Revenue'];
+    for (const v of map.values()) rows.push([v.code, v.code, v.count, v.revenue.toFixed(2)].join(','));
+    return rows.join('\n');
+  }
+
+  async getFinanceInvoicesCsv(from?: string, to?: string): Promise<string> {
+    const where: Prisma.InvoiceWhereInput = { invoiceType: 'LAB' };
+    if (from || to) {
+      where.issuedAt = {};
+      if (from) where.issuedAt.gte = new Date(from);
+      if (to) where.issuedAt.lte = new Date(to);
+    }
+    const invoices = await this.prisma.invoice.findMany({
+      where,
+      orderBy: { issuedAt: 'desc' },
+      take: 1000,
+      include: { patient: { select: { patientCode: true, firstName: true, lastName: true } }, items: true },
+    });
+    const rows = ['InvoiceNumber,PatientID,PatientName,Date,AmountBilled,AmountPaid,Balance,Status'];
+    for (const inv of invoices) {
+      const billed = Number(inv.totalAmount);
+      const paid = Number(inv.paidAmount);
+      rows.push([inv.invoiceNumber, inv.patient.patientCode, `${inv.patient.firstName} ${inv.patient.lastName}`, inv.issuedAt.toISOString(), billed.toFixed(2), paid.toFixed(2), (billed - paid).toFixed(2), inv.status].join(','));
+    }
+    return rows.join('\n');
   }
 
   async createOrder(

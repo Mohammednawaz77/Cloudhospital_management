@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Building2, Lock, User, AlertCircle } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Building2, Lock, User, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/api';
 
 export function LoginPage() {
   const { user, hospital, login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const loggedOut = (location.state as { loggedOut?: boolean } | null)?.loggedOut;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -21,7 +24,7 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(username, password);
+      await login(username, password, rememberMe);
       navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -62,6 +65,13 @@ export function LoginPage() {
               Enter your assigned hospital credentials to continue.
             </p>
           </div>
+
+          {loggedOut && (
+            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>You have been signed out successfully.</span>
+            </div>
+          )}
 
           {error && (
             <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -121,6 +131,16 @@ export function LoginPage() {
           >
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
+
+          <label className="flex items-center gap-2 text-sm text-slate-600 select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-medical-600 focus:ring-medical-500"
+            />
+            Remember me on this computer
+          </label>
 
           <div className="text-center pt-1">
             <Link

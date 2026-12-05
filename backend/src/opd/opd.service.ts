@@ -1,4 +1,13 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -6,15 +15,43 @@ import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
 import { formatDoctorName } from '../common/utils/doctor-name';
 import { nextPatientCode } from '../common/utils/patient-code';
+import { istDayBounds } from '../common/utils/hospital-date';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
-export class OpdService {
+export class OpdService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(OpdService.name);
+  private closureTimer?: NodeJS.Timeout;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly pdf: PdfService,
   ) {}
+
+  onModuleInit(): void {
+    void this.closeExpiredOpdVisits().catch(() => undefined);
+    this.closureTimer = setInterval(() => {
+      void this.closeExpiredOpdVisits().catch(() => undefined);
+    }, 5 * 60 * 1000);
+    this.closureTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.closureTimer) clearInterval(this.closureTimer);
+  }
+
+  async closeExpiredOpdVisits(): Promise<number> {
+    const { start } = istDayBounds();
+    const res = await this.prisma.encounter.updateMany({
+      where: { type: 'OPD', status: 'OPEN', startedAt: { lt: start } },
+      data: { status: 'CLOSED', closedAt: new Date() },
+    });
+    if (res.count > 0) {
+      this.logger.log(`Auto-closed ${res.count} expired OPD visit(s)`);
+    }
+    return res.count;
+  }
 
   private isDoctorOnly(actor?: AuthenticatedUser): boolean {
     if (!actor) return false;
@@ -35,7 +72,14 @@ export class OpdService {
   }
 
   async getQueue(actor?: AuthenticatedUser) {
-    const where: Prisma.EncounterWhereInput = { type: 'OPD', status: 'OPEN' };
+    await this.closeExpiredOpdVisits();
+
+    const { start, end } = istDayBounds();
+    const where: Prisma.EncounterWhereInput = {
+      type: 'OPD',
+      status: 'OPEN',
+      startedAt: { gte: start, lt: end },
+    };
     if (this.isDoctorOnly(actor) && actor) {
       const doctorId = await this.getDoctorIdForUser(actor.id);
       if (!doctorId) return [];

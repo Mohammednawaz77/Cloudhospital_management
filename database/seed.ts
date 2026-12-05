@@ -359,6 +359,21 @@ async function main() {
     create: { code: 'BIOCHEM', name: 'Biochemistry' },
   });
 
+  for (const c of [
+    { code: 'CP', name: 'Clinical Pathology' },
+    { code: 'MIC', name: 'Microbiology' },
+    { code: 'SER', name: 'Serology / Immunology' },
+    { code: 'END', name: 'Endocrinology' },
+    { code: 'URN', name: 'Urine Analysis' },
+    { code: 'STL', name: 'Stool Examination' },
+    { code: 'OTH', name: 'Other / Custom Tests' },
+  ]) {
+    const exists = await prisma.labCategory.findUnique({ where: { name: c.name } });
+    if (!exists) {
+      await prisma.labCategory.create({ data: c }).catch(() => undefined);
+    }
+  }
+
   const existingCbc = await prisma.labTest.findUnique({ where: { code: 'CBC' } });
   if (!existingCbc) {
     await prisma.labTest.create({
