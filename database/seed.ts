@@ -52,8 +52,10 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
 const ROLE_DEFINITIONS: Record<string, { name: string; description: string; permissions: string[] }> = {
   SUPER_ADMIN: {
     name: 'Super Admin',
-    description: 'Full system access across all hospital modules and administration.',
-    permissions: PERMISSIONS.map((p) => p.code),
+    description: 'Full system access across all hospital modules and administration. Laboratory access is limited to catalogue pricing and reporting (no order/result operations).',
+    permissions: PERMISSIONS.map((p) => p.code).filter(
+      (code) => !['lab:order_create', 'lab:sample_manage', 'lab:result_enter', 'lab:result_verify'].includes(code),
+    ),
   },
   HOSPITAL_MANAGER: {
     name: 'Hospital Manager',

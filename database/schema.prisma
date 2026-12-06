@@ -588,6 +588,7 @@ model LabOrder {
 
   @@index([patientId])
   @@index([status])
+  @@index([status, orderedAt])
   @@map("lab_orders")
 }
 
@@ -602,6 +603,7 @@ model LabOrderItem {
   labTest  LabTest     @relation(fields: [labTestId], references: [id])
   results  LabResult[]
 
+  @@index([labOrderId])
   @@map("lab_order_items")
 }
 
@@ -686,6 +688,11 @@ model Medicine {
   dosageForm   String    @map("dosage_form") @db.VarChar(60)
   reorderLevel Int       @default(10) @map("reorder_level")
   taxPercent   Decimal   @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  baseUnit     String    @default("Tablet") @map("base_unit") @db.VarChar(30)
+  packName     String?   @map("pack_name") @db.VarChar(30)
+  packSize     Int       @default(1) @map("pack_size")
+  unitPrice    Decimal?  @map("unit_price") @db.Decimal(12, 2)
+  packPrice    Decimal?  @map("pack_price") @db.Decimal(12, 2)
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1017,4 +1024,11 @@ model BackupLog {
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
 
   @@map("backup_logs")
+}
+
+model CodeCounter {
+  prefix String @id @db.VarChar(20)
+  value  Int    @default(0)
+
+  @@map("code_counters")
 }

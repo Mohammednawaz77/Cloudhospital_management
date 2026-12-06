@@ -18,6 +18,11 @@ const createMedSchema = z.object({
   dosageForm: z.string().min(2).max(60),
   reorderLevel: z.coerce.number().int().min(0).optional(),
   taxPercent: z.coerce.number().min(0).max(100).optional(),
+  baseUnit: z.string().min(1).max(30).optional(),
+  packName: z.string().min(1).max(30).optional(),
+  packSize: z.coerce.number().int().min(1).optional(),
+  unitPrice: z.coerce.number().min(0).optional(),
+  packPrice: z.coerce.number().min(0).optional(),
 });
 
 const createSaleSchema = z.object({
@@ -25,7 +30,7 @@ const createSaleSchema = z.object({
   prescriptionId: z.string().uuid().optional(),
   customerName: z.string().optional(),
   discount: z.coerce.number().min(0).optional(),
-  items: z.array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1) })).min(1),
+  items: z.array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1), unit: z.enum(['base', 'pack']).optional() })).min(1),
 });
 
 const returnSaleSchema = z.object({

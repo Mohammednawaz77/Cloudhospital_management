@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { History, KeyRound, Plus, Shield, ShieldOff, UserCheck, UserX, X } from 'lucide-react';
+import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
 interface RoleOption {
@@ -145,6 +145,17 @@ export function UsersPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to revoke sessions');
+    }
+  };
+
+  const handleRemove = async (user: UserRecord) => {
+    if (!window.confirm(`Remove user @${user.username}? This disables the account and revokes all sessions. This cannot be undone from the UI.`)) return;
+    setError(null);
+    try {
+      await apiFetch(`/users/${user.id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove user');
     }
   };
 
@@ -412,6 +423,14 @@ export function UsersPage() {
                             Enable
                           </>
                         )}
+                      </button>
+                      <button
+                        onClick={() => handleRemove(u)}
+                        title="Remove this user permanently"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
                       </button>
                     </div>
                   </td>

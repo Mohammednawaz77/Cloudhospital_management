@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
-import { generateCode } from '../common/utils/code-generator';
+import { generateCode, nextCode } from '../common/utils/code-generator';
 
 @Injectable()
 export class PharmacyService {
@@ -52,6 +52,11 @@ export class PharmacyService {
       dosageForm: string;
       reorderLevel?: number;
       taxPercent?: number;
+      baseUnit?: string;
+      packName?: string;
+      packSize?: number;
+      unitPrice?: number;
+      packPrice?: number;
     },
     actorId: string,
   ) {
@@ -66,6 +71,11 @@ export class PharmacyService {
         dosageForm: input.dosageForm,
         reorderLevel: input.reorderLevel ?? 10,
         taxPercent: input.taxPercent ?? 0,
+        baseUnit: input.baseUnit || 'Tablet',
+        packName: input.packName || null,
+        packSize: input.packSize && input.packSize > 0 ? input.packSize : 1,
+        unitPrice: input.unitPrice ?? null,
+        packPrice: input.packPrice ?? null,
       },
     });
     await this.audit.log({ userId: actorId, action: 'MEDICINE_CREATED', entityType: 'medicine', entityId: med.id });
@@ -109,7 +119,7 @@ export class PharmacyService {
       prescriptionId?: string;
       customerName?: string;
       discount?: number;
-      items: Array<{ medicineId: string; quantity: number }>;
+      items: Array<{ medicineId: string; quantity: number; unit?: 'base' | 'pack' }>;
     },
     actorId: string,
     ipAddress?: string,
@@ -144,6 +154,19 @@ export class PharmacyService {
         const med = await tx.medicine.findUnique({ where: { id: reqItem.medicineId } });
         if (!med) throw new NotFoundException('Medicine not found');
 
+        const packSize = med.packSize && med.packSize > 0 ? med.packSize : 1;
+        const sellByPack = reqItem.unit === 'pack' && packSize > 1;
+        const reqQtyBase = sellByPack ? reqItem.quantity * packSize : reqItem.quantity;
+
+        // Effective price per BASE unit (from medicine catalog; batch.sellingPrice as fallback)
+        let perBasePrice: number;
+        if (sellByPack) {
+          const pack = med.packPrice != null ? Number(med.packPrice) : null;
+          perBasePrice = pack != null ? pack / packSize : Number(med.unitPrice ?? 0);
+        } else {
+          perBasePrice = Number(med.unitPrice ?? 0);
+        }
+
         // FEFO: earliest expiry first, non-expired, stock > 0
         const batches = await tx.medicineBatch.findMany({
           where: {
@@ -155,17 +178,17 @@ export class PharmacyService {
         });
 
         const available = batches.reduce((s, b) => s + b.quantityOnHand, 0);
-        if (available < reqItem.quantity) {
+        if (available < reqQtyBase) {
           throw new BadRequestException(
-            `Insufficient non-expired stock for ${med.brandName}. Available: ${available}, Requested: ${reqItem.quantity}`,
+            `Insufficient non-expired stock for ${med.brandName}. Available: ${available} ${med.baseUnit}, Requested: ${reqQtyBase}`,
           );
         }
 
-        let remaining = reqItem.quantity;
+        let remaining = reqQtyBase;
         for (const batch of batches) {
           if (remaining <= 0) break;
           const takeQty = Math.min(remaining, batch.quantityOnHand);
-          const unitPrice = Number(batch.sellingPrice);
+          const unitPrice = perBasePrice;
           const lineSub = takeQty * unitPrice;
           const lineTax = (lineSub * Number(med.taxPercent)) / 100;
           const lineTotal = lineSub + lineTax;
@@ -197,7 +220,7 @@ export class PharmacyService {
 
       const createdSale = await tx.pharmacySale.create({
         data: {
-          saleNumber: generateCode('PHM'),
+          saleNumber: await nextCode(tx, 'PHM'),
           patientId: resolvedPatientId,
           prescriptionId: input.prescriptionId || null,
           customerName: input.customerName || null,

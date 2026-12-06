@@ -46,6 +46,7 @@ export function BillPrintSheet({ hospital, bill }: Props) {
 
   const patientFullName = `${bill.patient.firstName} ${bill.patient.lastName}`.trim();
   const billDate = new Date(bill.date);
+  const doctorDisplay = (bill.doctorName || '').replace(/^dr\.?\s+/i, '').trim();
   const statusText =
     bill.status === 'PAID'
       ? 'PAID'
@@ -94,7 +95,9 @@ export function BillPrintSheet({ hospital, bill }: Props) {
           </div>
           <div>
             <span className="font-semibold text-[#1e3a5f]">Date:</span>{' '}
-            {billDate.toLocaleDateString()}
+            {billDate.toLocaleDateString()}{' '}
+            <span className="font-semibold text-[#1e3a5f]">Time:</span>{' '}
+            {billDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </div>
         </div>
       </div>
@@ -127,8 +130,8 @@ export function BillPrintSheet({ hospital, bill }: Props) {
         </div>
         {bill.doctorName && (
           <div className="col-span-3">
-            <span className="font-semibold text-[#1e3a5f] mr-1.5">Doctor</span>
-            <span className="font-semibold">{bill.doctorName}</span>
+            <span className="font-bold text-[#1e3a5f] mr-1">Dr.</span>
+            <span className="font-bold">{doctorDisplay || bill.doctorName}</span>
           </div>
         )}
       </div>

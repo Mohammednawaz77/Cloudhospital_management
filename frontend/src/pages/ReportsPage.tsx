@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
+const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
 const REPORT_TYPES = [
   { id: 'patient-registrations', label: 'Patient Registrations' },
   { id: 'opd-visits', label: 'OPD Consultations' },
@@ -47,10 +49,10 @@ export function ReportsPage() {
           </select>
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="px-3 py-2 rounded-lg border text-sm bg-white" />
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="px-3 py-2 rounded-lg border text-sm bg-white" />
-          <a href={`/api/v1/reports/${type}/export.csv?from=${from}&to=${to}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-white text-sm font-medium hover:bg-slate-50">
+          <a href={`${API_BASE}/reports/${type}/export.csv?from=${from}&to=${to}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-white text-sm font-medium hover:bg-slate-50">
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> CSV
           </a>
-          <a href={`/api/v1/reports/${type}/export.pdf?from=${from}&to=${to}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
+          <a href={`${API_BASE}/reports/${type}/export.pdf?from=${from}&to=${to}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
             <Download className="w-4 h-4" /> PDF
           </a>
         </div>

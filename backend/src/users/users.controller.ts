@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -78,6 +79,16 @@ export class UsersController {
       actor.id,
       req.ip,
     );
+  }
+
+  @Delete(':id')
+  @RequirePermissions('users:manage')
+  async deleteUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.deleteUser(id, actor.id, req.ip);
   }
 
   @Post(':id/reset-password')

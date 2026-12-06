@@ -74,6 +74,20 @@ const verifySchema = z.object({
   comments: z.string().optional(),
 });
 
+const enterOrderResultsSchema = z.object({
+  submit: z.boolean().optional(),
+  verify: z.boolean().optional(),
+  items: z
+    .array(
+      z.object({
+        labOrderItemId: z.string().uuid(),
+        technicianNotes: z.string().optional(),
+        parameters: z.array(z.object({ labTestParameterId: z.string().uuid(), value: z.string().min(1) })).min(1),
+      }),
+    )
+    .min(1),
+});
+
 @Controller('laboratory')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
 export class LaboratoryController {
@@ -139,12 +153,29 @@ export class LaboratoryController {
     @Query('status') status?: string,
     @Query('take') take?: string,
     @Query('skip') skip?: string,
-    @Query('withResults') withResults?: string,
   ) {
     return this.labService.listOrders(status, actor, {
       take: take ? Number(take) : undefined,
       skip: skip ? Number(skip) : undefined,
-      withResults: withResults === 'true',
+    });
+  }
+
+  @Get('orders/counts')
+  @RequirePermissions('lab:catalog_read')
+  async listOrderCounts(@CurrentUser() actor: AuthenticatedUser) {
+    return this.labService.listOrderCounts(actor);
+  }
+
+  @Get('worklist')
+  @RequirePermissions('lab:catalog_read')
+  async getWorklist(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('take') take?: string,
+    @Query('skip') skip?: string,
+  ) {
+    return this.labService.getWorklist(actor, {
+      take: take ? Number(take) : undefined,
+      skip: skip ? Number(skip) : undefined,
     });
   }
 
@@ -161,6 +192,21 @@ export class LaboratoryController {
   @RequirePermissions('billing:read')
   async financeSummary(@Query('from') from?: string, @Query('to') to?: string) {
     return this.labService.getFinanceSummary(from, to);
+  }
+
+  @Get('finance/patient-wise')
+  @RequirePermissions('billing:read')
+  async financePatientWise(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.labService.getPatientWiseReport(from, to);
+  }
+
+  @Get('finance/patient-wise.csv')
+  @RequirePermissions('billing:read')
+  async financePatientWiseCsv(@Query('from') from?: string, @Query('to') to?: string, @Res() res?: Response) {
+    const csv = await this.labService.getPatientWiseCsv(from, to);
+    res!.setHeader('Content-Type', 'text/csv');
+    res!.setHeader('Content-Disposition', 'attachment; filename="lab_patient_wise.csv"');
+    res!.send(csv);
   }
 
   @Get('finance/orders.csv')
@@ -255,6 +301,30 @@ export class LaboratoryController {
   ) {
     this.assertLabStaff(actor);
     return this.labService.verifyResult(id, body.decision, body.comments, actor, req.ip);
+  }
+
+  @Post('orders/:id/results')
+  @RequirePermissions('lab:result_enter')
+  async enterOrderResults(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(enterOrderResultsSchema)) body: z.infer<typeof enterOrderResultsSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    this.assertLabStaff(actor);
+    return this.labService.enterOrderResults({ orderId: id, ...body }, actor, req.ip);
+  }
+
+  @Post('orders/:id/verify')
+  @RequirePermissions('lab:result_verify')
+  async verifyOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(verifySchema)) body: z.infer<typeof verifySchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    this.assertLabStaff(actor);
+    return this.labService.verifyOrder(id, body.decision, body.comments, actor, req.ip);
   }
 
   @Get('orders/:id/report.pdf')

@@ -21,6 +21,7 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
   const doctorQual = [visit.doctor.qualification, visit.doctor.specialization]
     .filter(Boolean)
     .join(' — ');
+  const doctorDisplay = (visit.doctor.name || '').replace(/^dr\.?\s+/i, '').trim();
 
   return (
     <div className="hidden print:flex a4-print-sheet flex-col bg-white text-slate-900">
@@ -53,14 +54,16 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
 
       {/* DOCTOR DETAILS (first) + DATE */}
       <div className="flex items-baseline justify-between gap-3 mb-3">
-        <div className="flex items-baseline gap-3">
-          <span className="text-[11px] tracking-[1.5px] font-bold text-[#1e3a5f]">DOCTOR</span>
-          <span className="text-[17px] font-bold">{visit.doctor.name}</span>
+        <div className="flex items-baseline gap-1">
+          <span className="text-[13px] font-bold text-[#1e3a5f]">Dr.</span>
+          <span className="text-[13px] font-bold">{doctorDisplay || visit.doctor.name}</span>
           {doctorQual && <span className="text-[12.5px] text-slate-600">{doctorQual}</span>}
         </div>
         <div className="text-[12.5px]">
           <span className="font-semibold text-[#1e3a5f] mr-1.5">Date</span>
-          <span>{visitDate.toLocaleDateString()}</span>
+          <span>{visitDate.toLocaleDateString()}</span>{' '}
+          <span className="font-semibold text-[#1e3a5f] mr-1.5">Time</span>
+          <span>{visitDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
         </div>
       </div>
 

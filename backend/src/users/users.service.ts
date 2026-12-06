@@ -178,6 +178,42 @@ export class UsersService {
     return { id: updated.id, isActive: updated.isActive };
   }
 
+  async deleteUser(
+    userId: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    if (userId === actorId) {
+      throw new BadRequestException('You cannot remove your own account');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { deletedAt: new Date(), isActive: false },
+      });
+      await tx.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_REMOVED',
+      entityType: 'user',
+      entityId: userId,
+      ipAddress,
+    });
+
+    return { id: userId, removed: true };
+  }
+
   async issuePasswordResetToken(
     userId: string,
     actorId: string,
