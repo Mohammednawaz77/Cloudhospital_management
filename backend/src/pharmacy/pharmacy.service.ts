@@ -41,6 +41,45 @@ export class PharmacyService {
     }));
   }
 
+  async listStock() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const batches = await this.prisma.medicineBatch.findMany({
+      where: {
+        quantityOnHand: { gt: 0 },
+        expiryDate: { gte: today },
+      },
+      orderBy: [{ medicine: { brandName: 'asc' } }, { expiryDate: 'asc' }],
+      include: {
+        medicine: {
+          select: {
+            id: true,
+            brandName: true,
+            code: true,
+            baseUnit: true,
+            reorderLevel: true,
+          },
+        },
+      },
+    });
+
+    return batches.map((b) => ({
+      id: b.id,
+      batchNumber: b.batchNumber,
+      expiryDate: b.expiryDate.toISOString().split('T')[0],
+      quantity: b.quantityOnHand,
+      sellingPrice: b.sellingPrice.toString(),
+      medicine: {
+        id: b.medicine.id,
+        brandName: b.medicine.brandName,
+        code: b.medicine.code,
+        baseUnit: b.medicine.baseUnit,
+        reorderLevel: b.medicine.reorderLevel,
+      },
+    }));
+  }
+
   async createMedicine(
     input: {
       code: string;
@@ -57,9 +96,19 @@ export class PharmacyService {
       packSize?: number;
       unitPrice?: number;
       packPrice?: number;
+      initialStock?: number;
+      expiryDate?: string;
     },
     actorId: string,
   ) {
+    const packSize = input.packSize && input.packSize > 0 ? input.packSize : 1;
+    let packPrice = input.packPrice ?? null;
+
+    // Auto-calculate pack price if unit price and pack size are provided
+    if (packPrice === null && input.unitPrice !== undefined && input.unitPrice !== null && packSize > 0) {
+      packPrice = input.unitPrice * packSize;
+    }
+
     const med = await this.prisma.medicine.create({
       data: {
         code: input.code.toUpperCase(),
@@ -73,13 +122,117 @@ export class PharmacyService {
         taxPercent: input.taxPercent ?? 0,
         baseUnit: input.baseUnit || 'Tablet',
         packName: input.packName || null,
-        packSize: input.packSize && input.packSize > 0 ? input.packSize : 1,
+        packSize,
         unitPrice: input.unitPrice ?? null,
-        packPrice: input.packPrice ?? null,
+        packPrice,
       },
     });
+
+    // Create initial stock batch if provided
+    if (input.initialStock !== undefined && input.initialStock > 0 && input.expiryDate) {
+      const sellingPrice = packPrice ?? input.unitPrice ?? 0;
+      await this.prisma.medicineBatch.create({
+        data: {
+          medicineId: med.id,
+          batchNumber: `INIT-${Date.now().toString(36).toUpperCase()}`,
+          expiryDate: new Date(input.expiryDate),
+          purchasePrice: 0,
+          sellingPrice,
+          quantityOnHand: input.initialStock,
+        },
+      });
+      await this.prisma.stockMovement.create({
+        data: {
+          medicineId: med.id,
+          batchId: (await this.prisma.medicineBatch.findFirst({ where: { medicineId: med.id }, orderBy: { createdAt: 'desc' } }))!.id,
+          movementType: 'INITIAL_STOCK',
+          quantityDelta: input.initialStock,
+          balanceAfter: input.initialStock,
+          referenceType: 'MEDICINE_CREATED',
+          referenceId: med.id,
+          performedById: actorId,
+          notes: `Initial stock for ${med.brandName}`,
+        },
+      });
+    }
+
     await this.audit.log({ userId: actorId, action: 'MEDICINE_CREATED', entityType: 'medicine', entityId: med.id });
     return med;
+  }
+
+  async addStock(
+    input: {
+      medicineId: string;
+      quantity: number;
+      batchNumber?: string;
+      expiryDate?: string;
+    },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const med = await this.prisma.medicine.findUnique({ where: { id: input.medicineId } });
+    if (!med) throw new NotFoundException('Medicine not found');
+
+    const batchNumber = input.batchNumber || `STK-${Date.now().toString(36).toUpperCase()}`;
+    const expiryDate = input.expiryDate ? new Date(input.expiryDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const sellingPrice = med.packPrice ?? med.unitPrice ?? 0;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Check if batch with same number exists for this medicine
+      let batch = await tx.medicineBatch.findUnique({
+        where: { medicineId_batchNumber: { medicineId: input.medicineId, batchNumber } },
+      });
+
+      if (batch) {
+        // Update existing batch
+        batch = await tx.medicineBatch.update({
+          where: { id: batch.id },
+          data: {
+            quantityOnHand: { increment: input.quantity },
+            expiryDate,
+            sellingPrice,
+          },
+        });
+      } else {
+        // Create new batch
+        batch = await tx.medicineBatch.create({
+          data: {
+            medicineId: input.medicineId,
+            batchNumber,
+            expiryDate,
+            purchasePrice: 0,
+            sellingPrice,
+            quantityOnHand: input.quantity,
+          },
+        });
+      }
+
+      await tx.stockMovement.create({
+        data: {
+          medicineId: input.medicineId,
+          batchId: batch.id,
+          movementType: 'STOCK_ADD',
+          quantityDelta: input.quantity,
+          balanceAfter: batch.quantityOnHand,
+          referenceType: 'STOCK_ADDITION',
+          referenceId: batch.id,
+          performedById: actorId,
+          notes: `Stock added: ${input.quantity} ${med.baseUnit}`,
+        },
+      });
+
+      return batch;
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'STOCK_ADDED',
+      entityType: 'medicine_batch',
+      entityId: result.id,
+      ipAddress,
+    });
+
+    return result;
   }
 
   async listActivePrescriptions() {
@@ -162,9 +315,16 @@ export class PharmacyService {
         let perBasePrice: number;
         if (sellByPack) {
           const pack = med.packPrice != null ? Number(med.packPrice) : null;
-          perBasePrice = pack != null ? pack / packSize : Number(med.unitPrice ?? 0);
+          if (pack == null) {
+            throw new BadRequestException(`Pack price not set for ${med.brandName}`);
+          }
+          perBasePrice = pack / packSize;
         } else {
-          perBasePrice = Number(med.unitPrice ?? 0);
+          const unit = Number(med.unitPrice ?? 0);
+          if (unit <= 0) {
+            throw new BadRequestException(`Unit price not set for ${med.brandName}`);
+          }
+          perBasePrice = unit;
         }
 
         // FEFO: earliest expiry first, non-expired, stock > 0
@@ -409,5 +569,62 @@ export class PharmacyService {
     });
 
     return { buffer, filename: `${sale.saleNumber}_invoice.pdf` };
+  }
+
+  async updateMedicine(
+    id: string,
+    input: {
+      code?: string;
+      genericName?: string;
+      brandName?: string;
+      category?: string;
+      manufacturer?: string;
+      strength?: string;
+      dosageForm?: string;
+      reorderLevel?: number;
+      taxPercent?: number;
+      baseUnit?: string;
+      packName?: string;
+      packSize?: number;
+      unitPrice?: number | null;
+      packPrice?: number | null;
+    },
+    actorId: string,
+  ) {
+    const med = await this.prisma.medicine.findUnique({ where: { id } });
+    if (!med) throw new NotFoundException('Medicine not found');
+
+    const packSize = input.packSize ?? med.packSize;
+    let packPrice = input.packPrice ?? med.packPrice;
+
+    // Auto-calculate pack price if unit price provided and pack size > 0
+    if (input.unitPrice !== undefined && input.unitPrice !== null && packSize > 0) {
+      if (input.packPrice === undefined || input.packPrice === null) {
+        packPrice = input.unitPrice * packSize;
+      }
+    }
+
+    const updated = await this.prisma.medicine.update({
+      where: { id },
+      data: {
+        code: input.code?.toUpperCase(),
+        genericName: input.genericName,
+        brandName: input.brandName,
+        category: input.category,
+        manufacturer: input.manufacturer,
+        strength: input.strength,
+        dosageForm: input.dosageForm,
+        reorderLevel: input.reorderLevel,
+        taxPercent: input.taxPercent,
+        baseUnit: input.baseUnit,
+        packName: input.packName,
+        packSize,
+        unitPrice: input.unitPrice,
+        packPrice,
+      },
+    });
+
+    await this.audit.log({ userId: actorId, action: 'MEDICINE_UPDATED', entityType: 'medicine', entityId: updated.id });
+    return updated;
   }
 }

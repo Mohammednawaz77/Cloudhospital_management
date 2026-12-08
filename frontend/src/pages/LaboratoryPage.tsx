@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlaskConical, Plus, Trash2 } from 'lucide-react';
+import { FlaskConical, Plus, Trash2, Search, ChevronDown, ChevronUp, FileText, CheckCircle, Clock, XCircle, Download, BarChart2, FileSpreadsheet } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { LabReportPrintSheet, LabPrintOrder } from '../components/LabReportPrintSheet';
@@ -73,27 +73,29 @@ interface PatientOption {
   phone: string;
 }
 
-type Tab = 'orders' | 'create' | 'catalogue' | 'reports';
-type Filter = 'ALL' | 'PENDING' | 'VERIFY' | 'DONE';
+type Section = 'create' | 'enter-results' | 'verify' | 'reports';
 const PAGE = 30;
 const newParam = () => ({ name: '', unit: '', referenceRange: '' });
-const PENDING = ['ORDERED', 'PROCESSING', 'REJECTED'];
+const PENDING_STATUSES = ['ORDERED', 'PROCESSING', 'REJECTED'];
 
 export function LaboratoryPage() {
-  const { hasPermission, hospital } = useAuth();
+  const { hasPermission, hospital, user } = useAuth();
   const currency = hospital.currencySymbol || '₹';
+  
+  const isSuperAdmin = user?.roles?.includes('SUPER_ADMIN');
+  
   const canOrder = hasPermission('lab:order_create');
-  const canOrders = hasPermission('lab:sample_manage') || hasPermission('lab:result_enter') || hasPermission('lab:result_verify');
-  const canCatalogue = hasPermission('lab:catalog_read');
-  const canReports = hasPermission('billing:read');
   const canEnter = hasPermission('lab:result_enter');
   const canVerify = hasPermission('lab:result_verify');
+  const canCatalogue = hasPermission('lab:catalog_read');
+  const canCatalogueWrite = hasPermission('lab:catalog_write');
+  const canReports = hasPermission('billing:read');
 
-  const [tab, setTab] = useState<Tab>('orders');
+  const [activeSection, setActiveSection] = useState<Section>('reports');
+
   const [orders, setOrders] = useState<SummaryOrder[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [hasMore, setHasMore] = useState(false);
-  const [filter, setFilter] = useState<Filter>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [tests, setTests] = useState<LabTest[]>([]);
@@ -127,6 +129,8 @@ export function LaboratoryPage() {
   const [loading, setLoading] = useState(true);
   const [printOrder, setPrintOrder] = useState<LabPrintOrder | null>(null);
 
+  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
+
   const bumpCounts = (oldS: string | null, newS: string) => {
     setCounts((c) => {
       const n = { ...c };
@@ -154,30 +158,41 @@ export function LaboratoryPage() {
   };
 
   const loadWorklist = async (reset = false) => {
-    if (!canOrders) { setLoading(false); return; }
+    if (!canEnter && !canVerify) { setLoading(false); return; }
     const skip = reset ? 0 : orders.length;
-    const res = await apiFetch<{ orders: SummaryOrder[]; counts: Record<string, number> }>(
-      `/laboratory/worklist?take=${PAGE}&skip=${skip}`,
-    );
-    setOrders((prev) => (reset ? res.orders : [...prev, ...res.orders]));
-    setCounts(res.counts);
-    setHasMore(res.orders.length === PAGE);
+    try {
+      const res = await apiFetch<{ orders: SummaryOrder[]; counts: Record<string, number> }>(
+        `/laboratory/worklist?take=${PAGE}&skip=${skip}`,
+      );
+      setOrders((prev) => (reset ? res.orders : [...prev, ...res.orders]));
+      setCounts(res.counts);
+      setHasMore(res.orders.length === PAGE);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load worklist');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadCatalogue = async () => {
     if (catalogueLoaded) return;
     setLoading(true);
-    const [t, c] = await Promise.allSettled([
-      apiFetch<LabTest[]>('/laboratory/tests'),
-      apiFetch<LabCategory[]>('/laboratory/categories'),
-    ]);
-    if (t.status === 'fulfilled') setTests(t.value);
-    if (c.status === 'fulfilled') {
-      setCategories(c.value);
-      setNewTest((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c.value[0]?.id || '' }));
+    try {
+      const [t, c] = await Promise.allSettled([
+        apiFetch<LabTest[]>('/laboratory/tests'),
+        apiFetch<LabCategory[]>('/laboratory/categories'),
+      ]);
+      if (t.status === 'fulfilled') setTests(t.value);
+      if (c.status === 'fulfilled') {
+        setCategories(c.value);
+        setNewTest((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c.value[0]?.id || '' }));
+      }
+      setCatalogueLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load catalogue');
+    } finally {
+      setLoading(false);
     }
-    setCatalogueLoaded(true);
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -185,19 +200,9 @@ export function LaboratoryPage() {
   }, []);
 
   useEffect(() => {
-    if ((tab === 'create' || tab === 'catalogue') && !catalogueLoaded) loadCatalogue();
-    if (tab === 'reports') loadReports();
-  }, [tab, catalogueLoaded]);
-
-  useEffect(() => {
-    const allowed: Tab[] = [
-      ...(canOrders ? (['orders'] as Tab[]) : []),
-      ...(canOrder ? (['create'] as Tab[]) : []),
-      ...(canCatalogue ? (['catalogue'] as Tab[]) : []),
-      ...(canReports ? (['reports'] as Tab[]) : []),
-    ];
-    if (allowed.length && !allowed.includes(tab)) setTab(canOrders ? 'orders' : canReports ? 'reports' : 'catalogue');
-  }, [canOrder, canOrders, canCatalogue, canReports]);
+    if ((activeSection === 'create' || activeSection === 'verify') && !catalogueLoaded) loadCatalogue();
+    if (activeSection === 'reports') loadReports();
+  }, [activeSection, catalogueLoaded]);
 
   const selectedTestObjects = useMemo(() => tests.filter((t) => selectedTests.includes(t.id)), [tests, selectedTests]);
   const totalPrice = selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0);
@@ -216,12 +221,9 @@ export function LaboratoryPage() {
     return map;
   }, [filteredTests]);
 
-  const filteredOrders = useMemo(() => {
-    if (filter === 'PENDING') return orders.filter((o) => PENDING.includes(o.status));
-    if (filter === 'VERIFY') return orders.filter((o) => o.status === 'PENDING_VERIFICATION');
-    if (filter === 'DONE') return orders.filter((o) => o.status === 'VERIFIED');
-    return orders;
-  }, [orders, filter]);
+  const pendingResultsOrders = useMemo(() => orders.filter((o) => PENDING_STATUSES.includes(o.status)), [orders]);
+  const pendingVerifyOrders = useMemo(() => orders.filter((o) => o.status === 'PENDING_VERIFICATION'), [orders]);
+  const completedOrders = useMemo(() => orders.filter((o) => o.status === 'VERIFIED'), [orders]);
 
   const toggleTest = (id: string) =>
     setSelectedTests((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -234,9 +236,9 @@ export function LaboratoryPage() {
     try {
       const order = await apiFetch<SummaryOrder>('/laboratory/orders', { method: 'POST', body: JSON.stringify({ patientId, testIds: selectedTests }) });
       setSelectedTests([]); setTestSearch('');
-      setTab('orders'); setFilter('PENDING');
       setMessage(`${order.orderNumber} created.`);
       await loadWorklist(true);
+      setActiveSection('enter-results');
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to create lab order'); }
   };
 
@@ -330,7 +332,7 @@ export function LaboratoryPage() {
       upsertOrder(d, oldStatus);
       setMessage(mode === 'verify' ? 'Results verified and finalized.' : mode === 'submit' ? 'Results submitted for verification.' : 'Draft saved.');
       if (mode === 'verify') {
-        setEntry(d); // keep panel open to show Print
+        setEntry(d);
       } else {
         setEntry(null);
         setSelectedId(null);
@@ -423,193 +425,152 @@ export function LaboratoryPage() {
     return '';
   };
 
-  const visibleTabs: Array<[Tab, string]> = [
-    ...(canOrders ? ([['orders', 'Worklist']] as Array<[Tab, string]>) : []),
-    ...(canOrder ? ([['create', 'Create Lab Order']] as Array<[Tab, string]>) : []),
-    ...(canCatalogue ? ([['catalogue', 'Test Catalogue & Prices']] as Array<[Tab, string]>) : []),
-    ...(canReports ? ([['reports', 'Reports']] as Array<[Tab, string]>) : []),
-  ];
+  const toggleExpand = (id: string) => {
+    setExpandedOrders((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
-  const filterChips: Array<[Filter, string, number]> = [
-    ['ALL', 'All', orders.length],
-    ['PENDING', 'Not Resulted', counts['ORDERED'] ? (counts['ORDERED'] || 0) + (counts['PROCESSING'] || 0) + (counts['REJECTED'] || 0) : orders.filter((o) => PENDING.includes(o.status)).length],
-    ['VERIFY', 'To Verify', counts['PENDING_VERIFICATION'] ?? orders.filter((o) => o.status === 'PENDING_VERIFICATION').length],
-    ['DONE', 'Released', counts['VERIFIED'] ?? orders.filter((o) => o.status === 'VERIFIED').length],
-  ];
+  const SectionIcon = ({ icon: Icon, label, count, active, onClick, color = 'medical' }: { icon: React.ComponentType<{ className?: string }>; label: string; count: number; active?: boolean; onClick: () => void; color?: string }) => (
+    <button onClick={onClick} className={`flex items-center gap-2 px-4 py-3 rounded-xl transition-all ${active ? `bg-${color}-600 text-white shadow-lg` : 'bg-white border border-slate-200 hover:border-medical-300 hover:shadow-md'}`}>
+      <Icon className="w-5 h-5" />
+      <div className="flex flex-col">
+        <span className="font-semibold text-sm">{label}</span>
+        <span className={`text-xs ${active ? 'opacity-90' : 'text-slate-500'}`}>{count} orders</span>
+      </div>
+    </button>
+  );
+
+  const OrderCard = ({ order, onClick, onAction, actionLabel, ActionIcon, actionColor, showExpand = false, expanded, onExpand }: { order: SummaryOrder; onClick: () => void; onAction?: () => void; actionLabel?: string; ActionIcon?: React.ComponentType<{ className?: string }>; actionColor?: string; showExpand?: boolean; expanded?: boolean; onExpand?: () => void }) => (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
+      <button onClick={onClick} className="w-full p-4 text-left hover:bg-slate-50 transition-colors">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono text-xs font-bold text-medical-700">{order.orderNumber}</span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${order.status === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700' : order.status === 'PENDING_VERIFICATION' ? 'bg-amber-50 text-amber-700' : order.status === 'CANCELLED' ? 'bg-slate-100 text-slate-500' : 'bg-sky-50 text-sky-700'}`}>{order.status}</span>
+            </div>
+            <div className="text-sm font-medium text-slate-800 mt-1 truncate">{order.patient.firstName} {order.patient.lastName}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{order.patient.patientCode} • {order.items.length} test(s)</div>
+            <div className="text-[10px] text-slate-400 mt-0.5">{new Date(order.orderedAt).toLocaleString()}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {showExpand && <button onClick={(e) => { e.stopPropagation(); onExpand?.(); }} className="p-1 text-slate-400 hover:text-slate-600">{expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</button>}
+            {onAction && ActionIcon && <button onClick={(e) => { e.stopPropagation(); onAction(); }} className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${actionColor}`}><ActionIcon className="w-3.5 h-3.5" /> {actionLabel}</button>}
+          </div>
+        </div>
+      </button>
+      {expanded && showExpand && (
+        <div className="border-t border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
+          <div className="font-semibold text-slate-800 mb-1">Tests:</div>
+          <div className="space-y-0.5">
+            {order.items.map((item) => (
+              <div key={item.id} className="flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full ${item.status === 'VERIFIED' ? 'bg-emerald-500' : item.status === 'PENDING_VERIFICATION' ? 'bg-amber-500' : 'bg-sky-500'}`}></span>
+                <span>{item.labTest.name} ({item.labTest.code})</span>
+                <span className="text-slate-400">— {item.status}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const showOperationalTabs = canOrder || canEnter || canVerify;
+  const showCatalogue = canCatalogueWrite && !isSuperAdmin;
 
   return (
     <>
-      <div className="space-y-4 print:hidden">
+      <div className="space-y-6 print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Laboratory</h1>
           <p className="text-sm text-slate-500">
-            {canReports && !canOrders && !canOrder
-              ? 'View reports and set prices for tests'
-              : 'Select an order, enter results, verify, and print'}
+            {isSuperAdmin ? 'Lab Overview & Reports' : 'Streamlined workflow: Create Order → Enter Results → Verify → Print Report'}
           </p>
         </div>
 
         {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
         {message && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold flex-wrap">
-          {visibleTabs.map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setTab(key)} className={`px-3 py-1.5 rounded-md ${tab === key ? 'bg-medical-600 text-white' : 'text-slate-600'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        {!isSuperAdmin && showOperationalTabs && (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            {canOrder && <SectionIcon icon={Plus} label="1. Create Lab Order" count={0} active={activeSection === 'create'} onClick={() => setActiveSection('create')} color="medical" />}
+            {canEnter && <SectionIcon icon={FlaskConical} label="2. Enter Results" count={pendingResultsOrders.length} active={activeSection === 'enter-results'} onClick={() => setActiveSection('enter-results')} color="sky" />}
+            {canVerify && <SectionIcon icon={CheckCircle} label="3. Verify" count={pendingVerifyOrders.length} active={activeSection === 'verify'} onClick={() => setActiveSection('verify')} color="amber" />}
+            <SectionIcon icon={FileText} label="4. Print Report" count={completedOrders.length} active={activeSection === 'reports'} onClick={() => setActiveSection('reports')} color="emerald" />
+          </div>
+        )}
 
-        {tab === 'orders' && (
-          <div className="flex flex-col lg:flex-row gap-4">
-            {/* QUEUE */}
-            <div className="lg:w-80 shrink-0 space-y-2">
-              <div className="flex flex-wrap gap-1.5">
-                {filterChips.map(([key, label, n]) => (
-                  <button key={key} onClick={() => setFilter(key)} className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${filter === key ? 'bg-medical-600 text-white border-medical-600' : 'bg-white text-slate-600'}`}>
-                    {label} ({n})
-                  </button>
-                ))}
-              </div>
-              <div className="space-y-2 max-h-[70vh] overflow-y-auto pr-1">
-                {loading && <div className="p-4 text-center text-sm text-slate-400">Loading...</div>}
-                {!loading && filteredOrders.length === 0 && <div className="p-4 text-center text-sm text-slate-400">No orders.</div>}
-                {filteredOrders.map((o) => (
-                  <button key={o.id} onClick={() => selectOrder(o.id)} className={`w-full text-left bg-white rounded-lg border p-3 shadow-sm ${selectedId === o.id ? 'border-medical-500 ring-1 ring-medical-300' : 'border-slate-200'}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-medical-700">{o.orderNumber}</span>
-                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${o.status === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700' : o.status === 'PENDING_VERIFICATION' ? 'bg-amber-50 text-amber-700' : o.status === 'CANCELLED' ? 'bg-slate-100 text-slate-500' : 'bg-sky-50 text-sky-700'}`}>{o.status}</span>
-                    </div>
-                    <div className="text-sm font-medium text-slate-800 mt-0.5">{o.patient.firstName} {o.patient.lastName}</div>
-                    <div className="text-[11px] text-slate-500">{o.patient.patientCode} • {o.items.length} test(s)</div>
-                  </button>
-                ))}
-                {hasMore && <button onClick={() => loadWorklist(false)} className="w-full py-2 rounded-lg border text-sm font-semibold">Load more</button>}
-              </div>
-            </div>
-
-            {/* EDITOR */}
-            <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm p-4 min-h-[300px]">
-              {entryLoading && <div className="p-6 text-center text-sm text-slate-400">Loading order...</div>}
-              {!entryLoading && !entry && <div className="p-6 text-center text-sm text-slate-400">Select an order from the worklist to enter results.</div>}
-              {!entryLoading && entry && (
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-2 border-b pb-2">
-                    <div>
-                      <span className="font-mono text-xs font-bold text-medical-700 mr-2">{entry.orderNumber}</span>
-                      <span className="font-semibold text-slate-900">{entry.patient.firstName} {entry.patient.lastName}</span>
-                      <span className="text-xs text-slate-500 ml-2">({entry.patient.patientCode})</span>
-                      <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700">{entry.status}</span>
-                    </div>
-                    <button onClick={() => { setEntry(null); setSelectedId(null); }} className="text-slate-500 text-sm">Close</button>
+        {isSuperAdmin && (
+          <div className="bg-white rounded-xl border p-5 shadow-sm">
+            <h2 className="font-semibold text-slate-800 mb-4">Laboratory Overview</h2>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {([
+                ['Total Orders', counts['ORDERED'] + counts['SAMPLE_COLLECTED'] + counts['PROCESSING'] + counts['PENDING_VERIFICATION'] + counts['VERIFIED'] + counts['REJECTED'] + counts['CANCELLED'] || 0, BarChart2, 'medical'],
+                ['Pending Results', counts['ORDERED'] + counts['SAMPLE_COLLECTED'] + counts['PROCESSING'] + counts['REJECTED'] || 0, FlaskConical, 'sky'],
+                ['Pending Verification', counts['PENDING_VERIFICATION'] || 0, CheckCircle, 'amber'],
+                ['Completed (Verified)', counts['VERIFIED'] || 0, FileText, 'emerald'],
+              ] as const).map(([label, count, Icon, color]) => (
+                <div key={label} className="bg-slate-50 rounded-xl p-4 border border-slate-100">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon className={`w-5 h-5 text-${color}-600`} />
+                    <span className="text-sm font-medium text-slate-600">{label}</span>
                   </div>
-
-                  {entry.status === 'VERIFIED' ? (
-                    <div className="space-y-3">
-                      <div className="text-sm text-emerald-700 font-semibold">Verified and released.</div>
-                      {entry.items.map((item) => (
-                        <div key={item.id} className="text-sm">
-                          <div className="font-medium">{item.labTest.name} ({item.labTest.code})</div>
-                          <div className="text-xs text-slate-600">{item.results[0]?.parameters.map((p) => `${p.labTestParameter.name}: ${p.value}`).join(' • ')}</div>
-                        </div>
-                      ))}
-                      {canCatalogue && <button onClick={() => handlePrint(entry.id)} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Print Report</button>}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="space-y-4">
-                        {entry.items.map((item) => (
-                          <div key={item.id} className="border border-slate-100 rounded-lg p-3">
-                            <div className="font-semibold text-sm flex items-center gap-1.5 mb-2"><FlaskConical className="w-4 h-4 text-medical-600" />{item.labTest.name} ({item.labTest.code})</div>
-                            <div className="space-y-2">
-                              {item.labTest.parameters.map((p) => {
-                                const val = paramValues[`${item.id}:${p.id}`] || '';
-                                const flag = flagFor(val, p);
-                                return (
-                                  <div key={p.id}>
-                                    <label className="block text-xs font-medium text-slate-600 mb-0.5">{p.name} ({p.unit || '-'}) • Ref: {p.referenceRange || '-'}</label>
-                                    <input value={val} onChange={(e) => setParamValues({ ...paramValues, [`${item.id}:${p.id}`]: e.target.value })} placeholder="Enter result" className={`w-full px-3 py-1.5 rounded-lg border text-sm ${flag === 'HIGH' ? 'border-red-300 bg-red-50' : flag === 'LOW' ? 'border-amber-300 bg-amber-50' : 'border-slate-300'}`} />
-                                  </div>
-                                );
-                              })}
-                              <input placeholder="Technician notes (optional)" value={itemNotes[item.id] || ''} onChange={(e) => setItemNotes({ ...itemNotes, [item.id]: e.target.value })} className="w-full px-3 py-1.5 rounded-lg border text-sm" />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex justify-end gap-2 flex-wrap">
-                        {canOrder && entry.status === 'ORDERED' && <button disabled={saving} onClick={() => cancelOrder(entry.id)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">Cancel</button>}
-                        <button type="button" disabled={saving} onClick={() => saveEntry('draft')} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">Save Draft</button>
-                        {canEnter && <button type="button" disabled={saving} onClick={() => saveEntry('submit')} className="px-3 py-2 rounded-lg bg-medical-600 text-white text-xs font-semibold">{saving ? 'Saving...' : 'Submit for Verification'}</button>}
-                        {canVerify && <button type="button" disabled={saving} onClick={() => saveEntry('verify')} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">{saving ? 'Saving...' : 'Save & Verify'}</button>}
-                      </div>
-                    </>
-                  )}
+                  <div className="text-2xl font-bold text-slate-900">{count}</div>
                 </div>
-              )}
-              {/* verify from card when not selected */}
-              {!entryLoading && !entry && canVerify && filteredOrders.filter((o) => o.status === 'PENDING_VERIFICATION').length > 0 && (
-                <div className="mt-4 pt-3 border-t space-y-2">
-                  <div className="text-xs font-semibold text-slate-600 uppercase">Pending Verification</div>
-                  {filteredOrders.filter((o) => o.status === 'PENDING_VERIFICATION').map((o) => (
-                    <div key={o.id} className="flex items-center justify-between gap-2 text-sm">
-                      <span><span className="font-mono text-xs text-medical-700 mr-1">{o.orderNumber}</span>{o.patient.firstName} {o.patient.lastName}</span>
-                      <span className="flex gap-1">
-                        <button disabled={verifyingId === o.id} onClick={() => verifyCard(o.id, 'REJECTED')} className="px-2 py-1 rounded bg-red-50 text-red-700 text-xs">Reject</button>
-                        <button disabled={verifyingId === o.id} onClick={() => verifyCard(o.id, 'APPROVED')} className="px-2 py-1 rounded bg-emerald-600 text-white text-xs font-semibold">{verifyingId === o.id ? '...' : 'Verify'}</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              ))}
             </div>
           </div>
         )}
 
-        {tab === 'create' && (
-          <form onSubmit={handleCreateOrder} className="bg-white rounded-xl border p-5 shadow-sm space-y-4">
-            <div className="max-w-md">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Patient *</label>
-              <Autocomplete<PatientOption>
-                required value={patientId} onChange={setPatientId}
-                fetchItems={(q) => apiFetch<PatientOption[]>(`/patients?search=${encodeURIComponent(q)}&limit=20`)}
-                getId={(p) => p.id} getLabel={(p) => `${p.firstName} ${p.lastName}`}
-                getSubLabel={(p) => `${p.patientCode} • ${p.phone}`} placeholder="Search patient..."
-              />
-            </div>
-            <div>
-              <input placeholder="Search tests..." value={testSearch} onChange={(e) => setTestSearch(e.target.value)} className="w-full md:w-96 px-3 py-2 rounded-lg border text-sm mb-3" />
-              <div className="space-y-3 max-h-96 overflow-y-auto border border-slate-100 rounded-lg p-3">
-                {Array.from(testsByCategory.entries()).map(([catId, arr]) => (
-                  <div key={catId}>
-                    <div className="text-xs font-bold text-medical-700 uppercase mb-1.5">{categories.find((c) => c.id === catId)?.name || 'Other'}</div>
-                    <div className="flex flex-wrap gap-2">
-                      {arr.map((t) => (
-                        <label key={t.id} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-200' : ''}`}>
-                          <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} />
-                          {t.name} ({t.code}) — {Number(t.price) > 0 ? `${currency}${t.price}` : 'Not priced'}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {filteredTests.length === 0 && <div className="text-sm text-slate-400 py-2">No matching tests.</div>}
-              </div>
-            </div>
-            {selectedTests.length > 0 && (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
-                <span className="text-sm text-slate-600">{selectedTests.length} test(s) selected</span>
-                <span className="font-bold text-slate-900">Total: {currency}{totalPrice.toFixed(2)}</span>
-              </div>
-            )}
-            <div className="flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Create Lab Order</button></div>
-          </form>
-        )}
-
-        {tab === 'catalogue' && (
+        {!isSuperAdmin && activeSection === 'create' && (
           <div className="space-y-6">
-            {hasPermission('lab:catalog_write') && (
-              <>
+            {canOrder && (
+              <form onSubmit={handleCreateOrder} className="bg-white rounded-xl border p-5 shadow-sm space-y-4">
+                <div className="max-w-md">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Patient *</label>
+                  <Autocomplete<PatientOption>
+                    required value={patientId} onChange={setPatientId}
+                    fetchItems={(q) => apiFetch<PatientOption[]>(`/patients?search=${encodeURIComponent(q)}&limit=20`)}
+                    getId={(p) => p.id} getLabel={(p) => `${p.firstName} ${p.lastName}`}
+                    getSubLabel={(p) => `${p.patientCode} • ${p.phone}`} placeholder="Search patient..."
+                  />
+                </div>
+                <div>
+                  <input placeholder="Search tests..." value={testSearch} onChange={(e) => setTestSearch(e.target.value)} className="w-full md:w-96 px-3 py-2 rounded-lg border text-sm mb-3" />
+                  <div className="space-y-3 max-h-96 overflow-y-auto border border-slate-100 rounded-lg p-3">
+                    {Array.from(testsByCategory.entries()).map(([catId, arr]) => (
+                      <div key={catId}>
+                        <div className="text-xs font-bold text-medical-700 uppercase mb-1.5">{categories.find((c) => c.id === catId)?.name || 'Other'}</div>
+                        <div className="flex flex-wrap gap-2">
+                          {arr.map((t) => (
+                            <label key={t.id} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-200' : ''}`}>
+                              <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} />
+                              {t.name} ({t.code}) — {Number(t.price) > 0 ? `${currency}${t.price}` : 'Not priced'}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {filteredTests.length === 0 && <div className="text-sm text-slate-400 py-2">No matching tests.</div>}
+                  </div>
+                </div>
+                {selectedTests.length > 0 && (
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <span className="text-sm text-slate-600">{selectedTests.length} test(s) selected</span>
+                    <span className="font-bold text-slate-900">Total: {currency}{totalPrice.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Create Lab Order</button></div>
+              </form>
+            )}
+
+            {showCatalogue && (
+              <div className="space-y-6">
                 <form onSubmit={handleCreateCategory} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                   <div className="md:col-span-4 font-semibold text-sm text-slate-800">Add Test Category</div>
                   <input required placeholder="Code *" value={newCategory.code} onChange={(e) => setNewCategory({ ...newCategory, code: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
@@ -641,45 +602,187 @@ export function LaboratoryPage() {
                   </div>
                   <div className="flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Save Test</button></div>
                 </form>
-              </>
+                <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+                  <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">Tests ({tests.length})</div>
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                      <tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Category</th><th className="px-4 py-2">Parameters</th><th className="px-4 py-2">Price</th><th className="px-4 py-2">Status</th>{canCatalogueWrite && <th className="px-4 py-2 text-right">Action</th>}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tests.map((t) => (
+                        <tr key={t.id}>
+                          <td className="px-4 py-2 font-mono text-xs">{t.code}</td>
+                          <td className="px-4 py-2 font-medium">{t.name}</td>
+                          <td className="px-4 py-2 text-xs">{categories.find((c) => c.id === t.categoryId)?.name}</td>
+                          <td className="px-4 py-2 text-xs">{t.parameters.map((p) => p.name).join(', ')}</td>
+                          <td className="px-4 py-2">
+                            {editingPriceId === t.id ? (
+                              <div className="flex items-center gap-1">
+                                <input autoFocus type="number" min="0" step="0.01" value={priceValue} onChange={(e) => setPriceValue(e.target.value)} className="w-24 px-2 py-1 rounded border text-sm" />
+                                <button onClick={() => savePrice(t.id)} className="text-xs font-semibold text-emerald-700">Save</button>
+                                <button onClick={() => setEditingPriceId(null)} className="text-xs text-slate-500">Cancel</button>
+                              </div>
+                            ) : Number(t.price) > 0 ? (
+                              <span className="inline-flex items-center gap-2">{currency}{t.price}{canCatalogueWrite && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(String(t.price)); }} className="text-xs font-medium text-medical-700">Edit</button>}</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-2 text-red-600 text-xs">Not priced{canCatalogueWrite && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(''); }} className="font-medium text-medical-700">Set</button>}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full text-xs ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span></td>
+                          {canCatalogueWrite && <td className="px-4 py-2 text-right"><button onClick={() => toggleTestActive(t)} className="text-xs font-medium text-medical-700">{t.isActive ? 'Deactivate' : 'Activate'}</button></td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
-            <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
-              <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">Tests ({tests.length})</div>
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                  <tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Category</th><th className="px-4 py-2">Parameters</th><th className="px-4 py-2">Price</th><th className="px-4 py-2">Status</th>{hasPermission('lab:catalog_write') && <th className="px-4 py-2 text-right">Action</th>}</tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {tests.map((t) => (
-                    <tr key={t.id}>
-                      <td className="px-4 py-2 font-mono text-xs">{t.code}</td>
-                      <td className="px-4 py-2 font-medium">{t.name}</td>
-                      <td className="px-4 py-2 text-xs">{categories.find((c) => c.id === t.categoryId)?.name}</td>
-                      <td className="px-4 py-2 text-xs">{t.parameters.map((p) => p.name).join(', ')}</td>
-                      <td className="px-4 py-2">
-                        {editingPriceId === t.id ? (
-                          <div className="flex items-center gap-1">
-                            <input autoFocus type="number" min="0" step="0.01" value={priceValue} onChange={(e) => setPriceValue(e.target.value)} className="w-24 px-2 py-1 rounded border text-sm" />
-                            <button onClick={() => savePrice(t.id)} className="text-xs font-semibold text-emerald-700">Save</button>
-                            <button onClick={() => setEditingPriceId(null)} className="text-xs text-slate-500">Cancel</button>
-                          </div>
-                        ) : Number(t.price) > 0 ? (
-                          <span className="inline-flex items-center gap-2">{currency}{t.price}{hasPermission('lab:catalog_write') && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(String(t.price)); }} className="text-xs font-medium text-medical-700">Edit</button>}</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-2 text-red-600 text-xs">Not priced{hasPermission('lab:catalog_write') && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(''); }} className="font-medium text-medical-700">Set</button>}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full text-xs ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span></td>
-                      {hasPermission('lab:catalog_write') && <td className="px-4 py-2 text-right"><button onClick={() => toggleTestActive(t)} className="text-xs font-medium text-medical-700">{t.isActive ? 'Deactivate' : 'Activate'}</button></td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </div>
         )}
 
-        {tab === 'reports' && (
+        {!isSuperAdmin && activeSection === 'enter-results' && (
+          <div className="space-y-4">
+            {pendingResultsOrders.length === 0 ? (
+              <div className="bg-white rounded-xl border p-12 text-center">
+                <FlaskConical className="w-12 h-12 text-sky-400 mx-auto mb-3" />
+                <p className="text-slate-500">No pending results to enter.</p>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {pendingResultsOrders.map((o) => (
+                  <OrderCard
+                    key={o.id}
+                    order={o}
+                    onClick={() => selectOrder(o.id)}
+                    onAction={() => selectOrder(o.id)}
+                    actionLabel="Enter"
+                    ActionIcon={FlaskConical}
+                    actionColor="bg-sky-50 text-sky-700 hover:bg-sky-100"
+                    showExpand
+                    expanded={expandedOrders.has(o.id)}
+                    onExpand={() => toggleExpand(o.id)}
+                  />
+                ))}
+                {hasMore && <button onClick={() => loadWorklist(false)} className="col-span-full py-3 rounded-lg border text-sm font-semibold text-slate-600 hover:bg-slate-50">Load more</button>}
+              </div>
+            )}
+
+            {!entryLoading && entry && (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2 border-b pb-3">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-medical-700 mr-2">{entry.orderNumber}</span>
+                    <span className="font-semibold text-slate-900">{entry.patient.firstName} {entry.patient.lastName}</span>
+                    <span className="text-xs text-slate-500 ml-2">({entry.patient.patientCode})</span>
+                    <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-sky-50 text-sky-700">{entry.status}</span>
+                  </div>
+                  <button onClick={() => { setEntry(null); setSelectedId(null); }} className="text-slate-500 text-sm">Close</button>
+                </div>
+
+                <div className="space-y-4">
+                  {entry.items.map((item) => (
+                    <div key={item.id} className="border border-slate-100 rounded-lg p-4">
+                      <div className="font-semibold text-sm flex items-center gap-1.5 mb-3"><FlaskConical className="w-4 h-4 text-sky-600" />{item.labTest.name} ({item.labTest.code})</div>
+                      <div className="space-y-3">
+                        {item.labTest.parameters.map((p) => {
+                          const val = paramValues[`${item.id}:${p.id}`] || '';
+                          const flag = flagFor(val, p);
+                          return (
+                            <div key={p.id}>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">{p.name} ({p.unit || '-'}) • Ref: {p.referenceRange || '-'}</label>
+                              <input value={val} onChange={(e) => setParamValues({ ...paramValues, [`${item.id}:${p.id}`]: e.target.value })} placeholder="Enter result" className={`w-full px-3 py-2 rounded-lg border text-sm ${flag === 'HIGH' ? 'border-red-300 bg-red-50' : flag === 'LOW' ? 'border-amber-300 bg-amber-50' : 'border-slate-300'}`} />
+                            </div>
+                          );
+                        })}
+                        <input placeholder="Technician notes (optional)" value={itemNotes[item.id] || ''} onChange={(e) => setItemNotes({ ...itemNotes, [item.id]: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-end gap-2 flex-wrap pt-3 border-t">
+                  {canOrder && entry.status === 'ORDERED' && <button disabled={saving} onClick={() => cancelOrder(entry.id)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">Cancel</button>}
+                  <button type="button" disabled={saving} onClick={() => saveEntry('draft')} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">Save Draft</button>
+                  {canEnter && <button type="button" disabled={saving} onClick={() => saveEntry('submit')} className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold">{saving ? 'Saving...' : 'Submit for Verification'}</button>}
+                  {canVerify && <button type="button" disabled={saving} onClick={() => saveEntry('verify')} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">{saving ? 'Saving...' : 'Save & Verify'}</button>}
+                </div>
+              </div>
+            )}
+
+            {entryLoading && <div className="p-6 text-center text-sm text-slate-400">Loading order...</div>}
+          </div>
+        )}
+
+        {!isSuperAdmin && activeSection === 'verify' && (
+          <div className="space-y-4">
+            {pendingVerifyOrders.length === 0 ? (
+              <div className="bg-white rounded-xl border p-12 text-center">
+                <CheckCircle className="w-12 h-12 text-amber-400 mx-auto mb-3" />
+                <p className="text-slate-500">No orders pending verification.</p>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {pendingVerifyOrders.map((o) => (
+                  <OrderCard
+                    key={o.id}
+                    order={o}
+                    onClick={() => selectOrder(o.id)}
+                    onAction={() => verifyCard(o.id, 'APPROVED')}
+                    actionLabel="Verify"
+                    ActionIcon={CheckCircle}
+                    actionColor="bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    showExpand
+                    expanded={expandedOrders.has(o.id)}
+                    onExpand={() => toggleExpand(o.id)}
+                  />
+                ))}
+                {hasMore && <button onClick={() => loadWorklist(false)} className="col-span-full py-3 rounded-lg border text-sm font-semibold text-slate-600 hover:bg-slate-50">Load more</button>}
+              </div>
+            )}
+
+            {!entryLoading && entry && entry.status === 'PENDING_VERIFICATION' && (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2 border-b pb-3">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-medical-700 mr-2">{entry.orderNumber}</span>
+                    <span className="font-semibold text-slate-900">{entry.patient.firstName} {entry.patient.lastName}</span>
+                    <span className="text-xs text-slate-500 ml-2">({entry.patient.patientCode})</span>
+                    <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-amber-50 text-amber-700">{entry.status}</span>
+                  </div>
+                  <button onClick={() => { setEntry(null); setSelectedId(null); }} className="text-slate-500 text-sm">Close</button>
+                </div>
+
+                <div className="space-y-4">
+                  {entry.items.map((item) => (
+                    <div key={item.id} className="border border-slate-100 rounded-lg p-4">
+                      <div className="font-semibold text-sm flex items-center gap-1.5 mb-3"><FlaskConical className="w-4 h-4 text-amber-600" />{item.labTest.name} ({item.labTest.code})</div>
+                      <div className="space-y-2">
+                        {item.results[0]?.parameters.map((p) => (
+                          <div key={p.labTestParameter.name} className="flex items-center justify-between py-1">
+                            <span className="text-sm text-slate-600">{p.labTestParameter.name}</span>
+                            <span className="font-mono text-sm text-slate-900">{p.value} {p.abnormalFlag && <span className={`ml-1 px-1.5 py-0.5 rounded text-xs ${p.abnormalFlag === 'HIGH' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{p.abnormalFlag}</span>}</span>
+                          </div>
+                        ))}
+                        {item.results[0]?.technicianNotes && (
+                          <div className="text-sm text-slate-600 pt-2 border-t"><strong>Notes:</strong> {item.results[0].technicianNotes}</div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-end gap-2 flex-wrap pt-3 border-t">
+                  <button disabled={verifyingId === entry.id} onClick={() => verifyCard(entry.id, 'REJECTED')} className="px-4 py-2 rounded-lg bg-red-50 text-red-700 text-sm font-semibold">Reject</button>
+                  <button disabled={verifyingId === entry.id} onClick={() => verifyCard(entry.id, 'APPROVED')} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">{verifyingId === entry.id ? 'Verifying...' : 'Approve & Finalize'}</button>
+                </div>
+              </div>
+            )}
+
+            {entryLoading && <div className="p-6 text-center text-sm text-slate-400">Loading order...</div>}
+          </div>
+        )}
+
+        {activeSection === 'reports' && (
           <div className="space-y-6">
             <div className="bg-white rounded-xl border p-5 shadow-sm flex flex-wrap items-end gap-3">
               <div><label className="block text-xs font-semibold text-slate-600 mb-1">From</label><input type="date" value={reportFrom} onChange={(e) => setReportFrom(e.target.value)} className="px-3 py-2 rounded-lg border text-sm" /></div>
@@ -687,14 +790,16 @@ export function LaboratoryPage() {
               <button onClick={loadReports} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Apply</button>
               {(reportFrom || reportTo) && <button onClick={() => { setReportFrom(''); setReportTo(''); }} className="px-3 py-2 text-sm text-slate-500">Clear</button>}
             </div>
+
             <div className="bg-white rounded-xl border p-4 shadow-sm flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-slate-700 mr-1">Download CSV:</span>
-              <button onClick={() => downloadCsv('patient-wise', 'lab_patient_wise.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100">Patient-wise</button>
-              <button onClick={() => downloadCsv('orders', 'lab_orders.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100">Orders</button>
-              <button onClick={() => downloadCsv('test-wise', 'lab_test_wise.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100">Test-wise</button>
-              <button onClick={() => downloadCsv('invoices', 'lab_invoices.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100">Invoices</button>
+              <button onClick={() => downloadCsv('patient-wise', 'lab_patient_wise.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100 flex items-center gap-1"><FileSpreadsheet className="w-3.5 h-3.5" /> Patient-wise</button>
+              <button onClick={() => downloadCsv('orders', 'lab_orders.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100 flex items-center gap-1"><FileSpreadsheet className="w-3.5 h-3.5" /> Orders</button>
+              <button onClick={() => downloadCsv('test-wise', 'lab_test_wise.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100 flex items-center gap-1"><FileSpreadsheet className="w-3.5 h-3.5" /> Test-wise</button>
+              <button onClick={() => downloadCsv('invoices', 'lab_invoices.csv')} className="px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100 flex items-center gap-1"><FileSpreadsheet className="w-3.5 h-3.5" /> Invoices</button>
               <span className="text-xs text-slate-400 ml-1">(uses the date range above; blank = whole)</span>
             </div>
+
             {finance && (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[
@@ -711,6 +816,7 @@ export function LaboratoryPage() {
                 ))}
               </div>
             )}
+
             <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
               <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">Patient-wise Report ({patientWise.length})</div>
               <table className="w-full text-sm text-left">
@@ -725,6 +831,31 @@ export function LaboratoryPage() {
                 </tbody>
               </table>
             </div>
+
+            {!isSuperAdmin && completedOrders.length > 0 && (
+              <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+                <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">Verified Reports (Click to Print)</div>
+                <div className="divide-y divide-slate-100">
+                  {completedOrders.slice(0, 20).map((o) => (
+                    <button key={o.id} onClick={() => handlePrint(o.id)} className="w-full px-5 py-3 text-left hover:bg-slate-50 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <FileText className="w-5 h-5 text-emerald-600" />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-medical-700">{o.orderNumber}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-50 text-emerald-700">VERIFIED</span>
+                          </div>
+                          <div className="text-sm font-medium text-slate-800">{o.patient.firstName} {o.patient.lastName}</div>
+                          <div className="text-[11px] text-slate-500">{o.patient.patientCode} • {o.items.length} test(s) • {new Date(o.orderedAt).toLocaleDateString()}</div>
+                        </div>
+                      </div>
+                      <span className="text-xs text-slate-400">Print</span>
+                    </button>
+                  ))}
+                  {completedOrders.length > 20 && <div className="px-5 py-3 text-center text-xs text-slate-500">Showing 20 of {completedOrders.length} verified orders. Use date filter in Reports for more.</div>}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

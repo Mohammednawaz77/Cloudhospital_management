@@ -75,6 +75,12 @@ export class InventoryController {
     return this.inventoryService.listMovements();
   }
 
+  @Get('adjustments')
+  @RequirePermissions('inventory:read')
+  async listAdjustments() {
+    return this.inventoryService.listAdjustments();
+  }
+
   @Get('purchases')
   @RequirePermissions('inventory:read')
   async listPurchases() {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards, Patch } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { PharmacyService } from './pharmacy.service';
@@ -23,6 +23,25 @@ const createMedSchema = z.object({
   packSize: z.coerce.number().int().min(1).optional(),
   unitPrice: z.coerce.number().min(0).optional(),
   packPrice: z.coerce.number().min(0).optional(),
+  initialStock: z.coerce.number().int().min(0).optional(),
+  expiryDate: z.string().optional(),
+});
+
+const updateMedSchema = z.object({
+  code: z.string().min(2).max(30).optional(),
+  genericName: z.string().min(2).max(150).optional(),
+  brandName: z.string().min(2).max(150).optional(),
+  category: z.string().min(2).max(80).optional(),
+  manufacturer: z.string().optional(),
+  strength: z.string().optional(),
+  dosageForm: z.string().min(2).max(60).optional(),
+  reorderLevel: z.coerce.number().int().min(0).optional(),
+  taxPercent: z.coerce.number().min(0).max(100).optional(),
+  baseUnit: z.string().min(1).max(30).optional(),
+  packName: z.string().min(1).max(30).optional(),
+  packSize: z.coerce.number().int().min(1).optional(),
+  unitPrice: z.coerce.number().min(0).nullable().optional(),
+  packPrice: z.coerce.number().min(0).nullable().optional(),
 });
 
 const createSaleSchema = z.object({
@@ -35,6 +54,13 @@ const createSaleSchema = z.object({
 
 const returnSaleSchema = z.object({
   reason: z.string().min(2),
+});
+
+const addStockSchema = z.object({
+  medicineId: z.string().uuid(),
+  quantity: z.coerce.number().int().min(1),
+  batchNumber: z.string().optional(),
+  expiryDate: z.string().optional(),
 });
 
 @Controller('pharmacy')
@@ -55,6 +81,22 @@ export class PharmacyController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.pharmacyService.createMedicine(body, actor.id);
+  }
+
+  @Get('stock')
+  @RequirePermissions('pharmacy:read')
+  async listStock() {
+    return this.pharmacyService.listStock();
+  }
+
+  @Post('stock')
+  @RequirePermissions('pharmacy:sell')
+  async addStock(
+    @Body(new ZodValidationPipe(addStockSchema)) body: z.infer<typeof addStockSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.pharmacyService.addStock(body, actor.id, req.ip);
   }
 
   @Get('prescriptions')
@@ -97,5 +139,15 @@ export class PharmacyController {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
+  }
+
+  @Patch('medicines/:id')
+  @RequirePermissions('pharmacy:sell')
+  async updateMedicine(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateMedSchema)) body: z.infer<typeof updateMedSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.pharmacyService.updateMedicine(id, body, actor.id);
   }
 }

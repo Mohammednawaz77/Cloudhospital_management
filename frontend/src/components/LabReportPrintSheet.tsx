@@ -113,10 +113,12 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
                           <td className="py-1">{p.labTestParameter.name}</td>
                           <td className="py-1 text-right font-medium">{p.value}</td>
                           <td className="py-1 text-center">
-                            {p.abnormalFlag && p.abnormalFlag !== 'NORMAL' ? (
-                              <span className="font-bold text-red-600">{p.abnormalFlag}</span>
+                            {p.abnormalFlag === 'HIGH' ? (
+                              <span className="font-bold text-red-600">High</span>
+                            ) : p.abnormalFlag === 'LOW' ? (
+                              <span className="font-bold text-amber-600">Low</span>
                             ) : (
-                              <span className="text-slate-400">-</span>
+                              <span className="text-slate-600">Normal</span>
                             )}
                           </td>
                         </tr>

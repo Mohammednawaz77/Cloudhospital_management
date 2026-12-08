@@ -107,7 +107,7 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
     description: 'Medicine dispensing, walk-in/prescription sales, returns, and pharmacy invoices.',
     permissions: [
       'dashboard:read', 'patients:read', 'opd:read', 'pharmacy:read', 'pharmacy:sell',
-      'inventory:read', 'billing:read', 'billing:write',
+      'inventory:read', 'inventory:write', 'billing:read', 'billing:write',
     ],
   },
   INVENTORY_MANAGER: {

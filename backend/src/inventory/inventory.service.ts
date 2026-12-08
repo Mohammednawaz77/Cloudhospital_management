@@ -55,6 +55,17 @@ export class InventoryService {
     });
   }
 
+  async listAdjustments() {
+    return this.prisma.stockAdjustment.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        medicine: { select: { code: true, brandName: true, genericName: true } },
+        batch: { select: { batchNumber: true, expiryDate: true } },
+      },
+    });
+  }
+
   async listPurchaseOrders() {
     return this.prisma.purchaseOrder.findMany({
       orderBy: { createdAt: 'desc' },
