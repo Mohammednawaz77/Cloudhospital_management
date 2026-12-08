@@ -25,13 +25,13 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
 
   return (
     <div className="hidden print:flex a4-print-sheet flex-col bg-white text-slate-900 relative">
-      {/* WATERMARK */}
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
-        <div className="text-center opacity-5 transform rotate-[-15deg]">
-          <div className="text-[60px] font-bold tracking-[10px] text-[#1e3a5f] leading-none">Cloud Hospital</div>
-          <div className="text-[28px] font-semibold tracking-[5px] text-[#1e3a5f] leading-none mt-2">Emergency 24/7</div>
+        {/* WATERMARK */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+          <div className="text-center opacity-15 transform rotate-[-15deg]">
+            <div className="text-[60px] font-bold tracking-[10px] text-[#1e3a5f] leading-none">Cloud Hospital</div>
+            <div className="text-[28px] font-semibold tracking-[5px] text-[#1e3a5f] leading-none mt-2">Emergency 24/7</div>
+          </div>
         </div>
-      </div>
 
       {/* HEADER - LOGO LEFT, TITLE BLOCK RIGHT */}
       <div className="relative z-10 flex items-start gap-12 pb-4 border-b-2 border-slate-900">
@@ -132,10 +132,6 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
             <div className="border-b border-dotted border-slate-400" />
           </div>
           <div className="mb-4">
-            <div className="text-[11.5px] font-semibold mb-2">RR</div>
-            <div className="border-b border-dotted border-slate-400" />
-          </div>
-          <div className="mb-4">
             <div className="text-[11.5px] font-semibold mb-2">SpO2</div>
             <div className="border-b border-dotted border-slate-400" />
           </div>
@@ -145,10 +141,6 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
           </div>
           <div className="mb-4">
             <div className="text-[11.5px] font-semibold mb-2">Weight</div>
-            <div className="border-b border-dotted border-slate-400" />
-          </div>
-          <div className="mb-4">
-            <div className="text-[11.5px] font-semibold mb-2">BMI</div>
             <div className="border-b border-dotted border-slate-400" />
           </div>
         </div>
