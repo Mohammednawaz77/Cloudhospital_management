@@ -4,6 +4,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: starter
+    healthCheckPath: /api/v1/auth/csrf
     envVars:
       - key: NODE_ENV
         value: production

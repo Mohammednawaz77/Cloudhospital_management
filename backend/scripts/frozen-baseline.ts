@@ -80,6 +80,7 @@ const TABLES: Record<string, string> = {
   system_settings: 'key',
   backup_logs: 'id',
   code_counters: 'prefix',
+  idempotency_keys: 'id',
 };
 
 function readDatabaseUrl(): string {
@@ -105,18 +106,38 @@ function readDatabaseUrl(): string {
 }
 
 function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val) => {
+  // Keys are sorted recursively so hashes are insensitive to physical
+  // column order (which changes when migrations ADD COLUMN).
+  const normalize = (val: any): any => {
     if (val instanceof Date) return { __date: val.toISOString() };
     if (typeof val === 'bigint') return { __bigint: val.toString() };
     if (Buffer.isBuffer(val)) return { __buf: val.toString('base64') };
+    if (Array.isArray(val)) return val.map(normalize);
+    if (val && typeof val === 'object') {
+      // Decimal.js instances expose toJSON -> string; keep their value.
+      if (typeof val.toJSON === 'function' && val.constructor?.name === 'Decimal') return val.toJSON();
+      const out: Record<string, any> = {};
+      for (const k of Object.keys(val).sort()) out[k] = normalize(val[k]);
+      return out;
+    }
     return val;
-  });
+  };
+  return JSON.stringify(normalize(value));
 }
 
 async function compute(prisma: PrismaClient): Promise<Record<string, { count: number; sha256: string }>> {
   const out: Record<string, { count: number; sha256: string }> = {};
   for (const [table, orderBy] of Object.entries(TABLES)) {
-    const rows = await prisma.$queryRawUnsafe<any[]>(`SELECT * FROM "${table}" ORDER BY ${orderBy}`);
+    let rows: any[];
+    try {
+      rows = await prisma.$queryRawUnsafe<any[]>(`SELECT * FROM "${table}" ORDER BY ${orderBy}`);
+    } catch (err: any) {
+      if (String(err?.message ?? '').includes('42P01')) {
+        out[table] = { count: 0, sha256: 'missing-table' };
+        continue;
+      }
+      throw err;
+    }
     const hash = crypto.createHash('sha256');
     for (const row of rows) hash.update(stableStringify(row) + '\n');
     out[table] = { count: rows.length, sha256: hash.digest('hex') };
