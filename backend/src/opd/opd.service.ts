@@ -490,6 +490,44 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
+  async closeOpdEncounter(
+    encounterId: string,
+    actorId: string,
+    reason: 'BILLED' | 'LEFT' | 'MISTAKE',
+    ipAddress?: string,
+  ) {
+    const encounter = await this.prisma.encounter.findUnique({ where: { id: encounterId } });
+    if (!encounter) throw new NotFoundException('OPD encounter not found');
+    if (encounter.status === 'CLOSED') throw new BadRequestException('Encounter already closed');
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.encounter.update({
+        where: { id: encounterId },
+        data: { status: 'CLOSED', closedAt: new Date() },
+      });
+
+      if (encounter.appointmentId) {
+        await tx.appointment.update({
+          where: { id: encounter.appointmentId },
+          data: { status: 'CANCELLED' },
+        });
+      }
+
+      return { encounterId, reason };
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'OPD_ENCOUNTER_CLOSED_MANUALLY',
+      entityType: 'encounter',
+      entityId: encounterId,
+      metadata: { reason },
+      ipAddress,
+    });
+
+    return result;
+  }
+
   async getPrescriptionPdf(
     prescriptionId: string,
     actor: AuthenticatedUser,

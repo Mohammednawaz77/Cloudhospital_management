@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BedDouble, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Printer, UserPlus } from 'lucide-react';
+import { BedDouble, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Printer, UserPlus, XCircle } from 'lucide-react';
 import { apiFetch, ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { ConsultationPrintSheet } from '../components/ConsultationPrintSheet';
@@ -84,6 +84,7 @@ export function ReceptionPage() {
   const [error, setError] = useState<string | null>(null);
   const [dupWarning, setDupWarning] = useState<string | null>(null);
   const [savedVisit, setSavedVisit] = useState<SavedVisitSheet | null>(null);
+  const [closingEncounterId, setClosingEncounterId] = useState<string | null>(null);
 
   // --- Inpatient bed allotment & billing (separate from registration billing) ---
   type BedWard = { id: string; name: string; wardType: string; dailyRate: string; beds: Array<{ id: string; bedNumber: string; status: string }> };
@@ -275,6 +276,32 @@ export function ReceptionPage() {
     }
   };
 
+  const handleCloseEncounter = async (encounterId: string, reason: 'BILLED' | 'LEFT' | 'MISTAKE') => {
+    setClosingEncounterId(encounterId);
+    try {
+      await apiFetch(`/opd/encounters/${encounterId}/close`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setToast({ msg: `Patient removed from queue (${reason})`, type: 'success' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to close encounter');
+    } finally {
+      setClosingEncounterId(null);
+    }
+  };
+
+  // Toast state for close encounter feedback
+  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (toast) {
+      const timer = setTimeout(() => setToast(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [toast]);
+
   return (
     <>
       <div className="space-y-6 max-w-4xl print:hidden">
@@ -319,6 +346,15 @@ export function ReceptionPage() {
           >
             Register Anyway
           </button>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`p-3 rounded-lg text-sm flex items-center justify-between gap-3 ${
+          toast.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-700'
+        }`}>
+          <span>{toast.msg}</span>
+          <button type="button" onClick={() => setToast(null)} className="text-lg leading-none">&times;</button>
         </div>
       )}
 
@@ -637,9 +673,47 @@ export function ReceptionPage() {
                     ({item.patient.patientCode} • {item.patient.phone})
                   </span>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700">
-                  {item.status}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700">
+                    {item.status}
+                  </span>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {}}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-50"
+                      disabled={closingEncounterId === item.id}
+                    >
+                      <XCircle className="w-4 h-4" />
+                    </button>
+                    <div className="absolute right-0 top-full mt-1 z-10 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[120px]">
+                      <button
+                        type="button"
+                        onClick={() => handleCloseEncounter(item.id, 'BILLED')}
+                        disabled={closingEncounterId === item.id}
+                        className="w-full px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
+                      >
+                        Billed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCloseEncounter(item.id, 'LEFT')}
+                        disabled={closingEncounterId === item.id}
+                        className="w-full px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50"
+                      >
+                        Left
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCloseEncounter(item.id, 'MISTAKE')}
+                        disabled={closingEncounterId === item.id}
+                        className="w-full px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                      >
+                        Mistake
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             ))
           )}

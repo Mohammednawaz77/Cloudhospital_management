@@ -29,6 +29,10 @@ const receptionVisitSchema = z.object({
   paymentMethodId: z.string().uuid().optional(),
 });
 
+const closeEncounterSchema = z.object({
+  reason: z.enum(['BILLED', 'LEFT', 'MISTAKE']),
+});
+
 const consultationSchema = z.object({
   encounterId: z.string().uuid(),
   patientId: z.string().uuid(),
@@ -91,6 +95,17 @@ export class OpdController {
     @Req() req: Request,
   ) {
     return this.opdService.createReceptionVisit(body, actor.id, req.ip);
+  }
+
+  @Post('encounters/:id/close')
+  @RequirePermissions('reception:manage')
+  async closeEncounter(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(closeEncounterSchema)) body: z.infer<typeof closeEncounterSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.opdService.closeOpdEncounter(id, actor.id, body.reason, req.ip);
   }
 
   @Get('consultations')
