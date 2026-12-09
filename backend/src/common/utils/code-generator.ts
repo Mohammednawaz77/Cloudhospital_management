@@ -8,6 +8,15 @@ export function generateCode(prefix: string): string {
   return `${prefix}-${y}${m}${d}-${rand}${ms.slice(0, 2)}`;
 }
 
+/** True when a Prisma error is a unique-constraint violation (P2002). */
+export function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
+
 export async function nextCode(
   client: { codeCounter: { upsert: (args: any) => Promise<{ value: number }> } },
   prefix: string,

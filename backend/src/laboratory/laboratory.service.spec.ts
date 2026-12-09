@@ -77,7 +77,7 @@ describe('Phase 6: LaboratoryService', () => {
     const res = await service.verifyResult('res-1', 'REJECTED', 'Hemolyzed sample', labAdmin);
     expect(res.status).toBe('REJECTED');
     expect(prisma.labOrder.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: 'REJECTED' } }),
+      expect.objectContaining({ data: { status: 'REJECTED', version: { increment: 1 } } }),
     );
   });
 

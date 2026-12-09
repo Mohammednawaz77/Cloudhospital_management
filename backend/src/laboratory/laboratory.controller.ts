@@ -72,6 +72,7 @@ const enterResultSchema = z.object({
 const verifySchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   comments: z.string().optional(),
+  version: z.coerce.number().int().min(1).optional(),
 });
 
 const enterOrderResultsSchema = z.object({
@@ -324,7 +325,7 @@ export class LaboratoryController {
     @Req() req: Request,
   ) {
     this.assertLabStaff(actor);
-    return this.labService.verifyOrder(id, body.decision, body.comments, actor, req.ip);
+    return this.labService.verifyOrder(id, body.decision, body.comments, actor, req.ip, body.version);
   }
 
   @Get('orders/:id/report.pdf')

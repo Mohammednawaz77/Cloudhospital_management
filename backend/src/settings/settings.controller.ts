@@ -35,6 +35,7 @@ export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 
   @Get('hospital')
+  @UseGuards(SessionAuthGuard)
   async getHospitalSettings() {
     return this.settingsService.getHospitalSettings();
   }

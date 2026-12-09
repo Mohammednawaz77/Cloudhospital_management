@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { StaffService } from './staff.service';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { RequireAnyPermissions, RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 
@@ -57,6 +57,7 @@ export class StaffController {
   constructor(private readonly staffService: StaffService) {}
 
   @Get('departments')
+  @RequireAnyPermissions('doctors:read', 'staff:manage', 'appointments:read', 'reception:manage')
   async listDepartments() {
     return this.staffService.listDepartments();
   }

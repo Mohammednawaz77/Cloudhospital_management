@@ -91,7 +91,7 @@ describe('Phase 7: PharmacyService', () => {
     const ret = await service.returnSale('sale-1', 'Wrong strength', 'u-pharm');
     expect(ret.returnNumber).toBe('RET-001');
     expect(prisma.medicineBatch.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { quantityOnHand: { increment: 5 } } }),
+      expect.objectContaining({ data: { quantityOnHand: { increment: 5 }, version: { increment: 1 } } }),
     );
   });
 });

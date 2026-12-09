@@ -109,52 +109,56 @@ export class PharmacyService {
       packPrice = input.unitPrice * packSize;
     }
 
-    const med = await this.prisma.medicine.create({
-      data: {
-        code: input.code.toUpperCase(),
-        genericName: input.genericName,
-        brandName: input.brandName,
-        category: input.category,
-        manufacturer: input.manufacturer || null,
-        strength: input.strength || null,
-        dosageForm: input.dosageForm,
-        reorderLevel: input.reorderLevel ?? 10,
-        taxPercent: input.taxPercent ?? 0,
-        baseUnit: input.baseUnit || 'Tablet',
-        packName: input.packName || null,
-        packSize,
-        unitPrice: input.unitPrice ?? null,
-        packPrice,
-      },
-    });
+    const med = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.medicine.create({
+        data: {
+          code: input.code.toUpperCase(),
+          genericName: input.genericName,
+          brandName: input.brandName,
+          category: input.category,
+          manufacturer: input.manufacturer || null,
+          strength: input.strength || null,
+          dosageForm: input.dosageForm,
+          reorderLevel: input.reorderLevel ?? 10,
+          taxPercent: input.taxPercent ?? 0,
+          baseUnit: input.baseUnit || 'Tablet',
+          packName: input.packName || null,
+          packSize,
+          unitPrice: input.unitPrice ?? null,
+          packPrice,
+        },
+      });
 
-    // Create initial stock batch if provided
-    if (input.initialStock !== undefined && input.initialStock > 0 && input.expiryDate) {
-      const sellingPrice = packPrice ?? input.unitPrice ?? 0;
-      await this.prisma.medicineBatch.create({
-        data: {
-          medicineId: med.id,
-          batchNumber: `INIT-${Date.now().toString(36).toUpperCase()}`,
-          expiryDate: new Date(input.expiryDate),
-          purchasePrice: 0,
-          sellingPrice,
-          quantityOnHand: input.initialStock,
-        },
-      });
-      await this.prisma.stockMovement.create({
-        data: {
-          medicineId: med.id,
-          batchId: (await this.prisma.medicineBatch.findFirst({ where: { medicineId: med.id }, orderBy: { createdAt: 'desc' } }))!.id,
-          movementType: 'INITIAL_STOCK',
-          quantityDelta: input.initialStock,
-          balanceAfter: input.initialStock,
-          referenceType: 'MEDICINE_CREATED',
-          referenceId: med.id,
-          performedById: actorId,
-          notes: `Initial stock for ${med.brandName}`,
-        },
-      });
-    }
+      // Create initial stock batch if provided
+      if (input.initialStock !== undefined && input.initialStock > 0 && input.expiryDate) {
+        const sellingPrice = packPrice ?? input.unitPrice ?? 0;
+        const batch = await tx.medicineBatch.create({
+          data: {
+            medicineId: created.id,
+            batchNumber: `INIT-${Date.now().toString(36).toUpperCase()}`,
+            expiryDate: new Date(input.expiryDate),
+            purchasePrice: 0,
+            sellingPrice,
+            quantityOnHand: input.initialStock,
+          },
+        });
+        await tx.stockMovement.create({
+          data: {
+            medicineId: created.id,
+            batchId: batch.id,
+            movementType: 'INITIAL_STOCK',
+            quantityDelta: input.initialStock,
+            balanceAfter: input.initialStock,
+            referenceType: 'MEDICINE_CREATED',
+            referenceId: created.id,
+            performedById: actorId,
+            notes: `Initial stock for ${created.brandName}`,
+          },
+        });
+      }
+
+      return created;
+    });
 
     await this.audit.log({ userId: actorId, action: 'MEDICINE_CREATED', entityType: 'medicine', entityId: med.id });
     return med;
@@ -191,6 +195,7 @@ export class PharmacyService {
             quantityOnHand: { increment: input.quantity },
             expiryDate,
             sellingPrice,
+            version: { increment: 1 },
           },
         });
       } else {
@@ -358,7 +363,7 @@ export class PharmacyService {
 
           const updatedBatch = await tx.medicineBatch.update({
             where: { id: batch.id },
-            data: { quantityOnHand: { decrement: takeQty } },
+            data: { quantityOnHand: { decrement: takeQty }, version: { increment: 1 } },
           });
 
           saleItemsData.push({
@@ -497,7 +502,7 @@ export class PharmacyService {
       for (const item of sale.items) {
         const updatedBatch = await tx.medicineBatch.update({
           where: { id: item.batchId },
-          data: { quantityOnHand: { increment: item.quantity } },
+          data: { quantityOnHand: { increment: item.quantity }, version: { increment: 1 } },
         });
         await tx.stockMovement.create({
           data: {

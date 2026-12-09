@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -443,7 +443,7 @@ export class LaboratoryService {
 
     const updated = await this.prisma.labOrder.update({
       where: { id: orderId },
-      data: { status: 'CANCELLED' },
+      data: { status: 'CANCELLED', version: { increment: 1 } },
     });
 
     await this.audit.log({
@@ -473,7 +473,7 @@ export class LaboratoryService {
       });
       await tx.labOrder.update({
         where: { id: labOrderId },
-        data: { status: 'SAMPLE_COLLECTED' },
+        data: { status: 'SAMPLE_COLLECTED', version: { increment: 1 } },
       });
       return s;
     });
@@ -497,12 +497,12 @@ export class LaboratoryService {
       if (status === 'PROCESSING') {
         await tx.labOrder.update({
           where: { id: s.labOrderId },
-          data: { status: 'PROCESSING' },
+          data: { status: 'PROCESSING', version: { increment: 1 } },
         });
       } else if (status === 'REJECTED') {
         await tx.labOrder.update({
           where: { id: s.labOrderId },
-          data: { status: 'REJECTED' },
+          data: { status: 'REJECTED', version: { increment: 1 } },
         });
       }
       return s;
@@ -580,7 +580,7 @@ export class LaboratoryService {
 
       await tx.labOrder.update({
         where: { id: item.labOrderId },
-        data: { status: input.submit ? 'PENDING_VERIFICATION' : 'PROCESSING' },
+        data: { status: input.submit ? 'PENDING_VERIFICATION' : 'PROCESSING', version: { increment: 1 } },
       });
 
       return res;
@@ -651,6 +651,7 @@ export class LaboratoryService {
             : decision === 'REJECTED'
               ? 'REJECTED'
               : 'PENDING_VERIFICATION',
+          version: { increment: 1 },
         },
       });
 
@@ -772,7 +773,7 @@ export class LaboratoryService {
       else if (items.some((i) => i.status === 'REJECTED')) orderStatus = 'REJECTED';
       else if (items.some((i) => i.status === 'PENDING_VERIFICATION')) orderStatus = 'PENDING_VERIFICATION';
 
-      await tx.labOrder.update({ where: { id: order.id }, data: { status: orderStatus } });
+      await tx.labOrder.update({ where: { id: order.id }, data: { status: orderStatus, version: { increment: 1 } } });
     });
 
     await this.audit.log({
@@ -792,6 +793,7 @@ export class LaboratoryService {
     comments: string | undefined,
     actor: AuthenticatedUser,
     ipAddress?: string,
+    expectedVersion?: number,
   ) {
     const order = await this.prisma.labOrder.findUnique({
       where: { id: orderId },
@@ -800,6 +802,9 @@ export class LaboratoryService {
       },
     });
     if (!order) throw new NotFoundException('Lab order not found');
+    if (expectedVersion !== undefined && order.version !== expectedVersion) {
+      throw new ConflictException('Lab order was modified by another user. Please reload and try again.');
+    }
     if (order.status === 'VERIFIED') throw new BadRequestException('Order already verified');
 
     const pending = order.items.filter(
@@ -830,7 +835,7 @@ export class LaboratoryService {
       let orderStatus = 'PENDING_VERIFICATION';
       if (items.every((i) => i.status === 'VERIFIED')) orderStatus = 'VERIFIED';
       else if (items.some((i) => i.status === 'REJECTED')) orderStatus = 'REJECTED';
-      await tx.labOrder.update({ where: { id: order.id }, data: { status: orderStatus } });
+      await tx.labOrder.update({ where: { id: order.id }, data: { status: orderStatus, version: { increment: 1 } } });
     });
 
     await this.audit.log({

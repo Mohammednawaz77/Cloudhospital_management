@@ -39,6 +39,7 @@ describe('Phase 9: BillingService', () => {
       invoice: {
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'inv-1', ...data })),
       },
+      $transaction: jest.fn(async (fn: (tx: any) => Promise<any>) => fn(prisma)),
     } as any;
 
     const service = new BillingService(prisma, mockAudit, mockPdf);
@@ -101,7 +102,7 @@ describe('Phase 9: BillingService', () => {
     );
     expect(pay.amount).toBe(150);
     expect(prisma.invoice.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { paidAmount: 350, status: 'PARTIAL' } }),
+      expect.objectContaining({ data: { paidAmount: 350, status: 'PARTIAL', version: { increment: 1 } } }),
     );
   });
 

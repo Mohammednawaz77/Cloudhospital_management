@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards, UseInterceptors, Patch } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { PharmacyService } from './pharmacy.service';
@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { IdempotencyInterceptor } from '../common/interceptors/idempotency.interceptor';
 
 const createMedSchema = z.object({
   code: z.string().min(2).max(30),
@@ -113,6 +114,7 @@ export class PharmacyController {
 
   @Post('sales')
   @RequirePermissions('pharmacy:sell')
+  @UseInterceptors(IdempotencyInterceptor)
   async createSale(
     @Body(new ZodValidationPipe(createSaleSchema)) body: z.infer<typeof createSaleSchema>,
     @CurrentUser() actor: AuthenticatedUser,

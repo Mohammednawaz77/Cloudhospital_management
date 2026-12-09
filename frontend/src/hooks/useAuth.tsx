@@ -61,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (data.csrfToken) setCsrfToken(data.csrfToken);
     setUser(data.user);
+    void refreshHospital();
   };
 
   const logout = async () => {

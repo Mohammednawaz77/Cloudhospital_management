@@ -182,7 +182,7 @@ export class IpdService {
 
     return this.prisma.admission.update({
       where: { id: admissionId },
-      data: { clinicalNotes: updatedNotes as Prisma.InputJsonValue },
+      data: { clinicalNotes: updatedNotes as Prisma.InputJsonValue, version: { increment: 1 } },
     });
   }
 
@@ -285,7 +285,7 @@ export class IpdService {
     return { ok: true };
   }
 
-  async discharge(admissionId: string, dischargeSummary: string, actor: AuthenticatedUser, ipAddress?: string) {
+  async discharge(admissionId: string, dischargeSummary: string, actor: AuthenticatedUser, ipAddress?: string, expectedVersion?: number) {
     const canFinalizeDischarge = actor.roles.some((r) =>
       ['DOCTOR', 'SUPER_ADMIN', 'HOSPITAL_MANAGER'].includes(r),
     );
@@ -295,6 +295,9 @@ export class IpdService {
 
     const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
     if (!adm) throw new NotFoundException('Admission not found');
+    if (expectedVersion !== undefined && adm.version !== expectedVersion) {
+      throw new ConflictException('Admission was modified by another user. Please reload and try again.');
+    }
     if (adm.status === 'DISCHARGED') throw new BadRequestException('Patient already discharged');
 
     const now = new Date();
@@ -349,7 +352,7 @@ export class IpdService {
 
       await tx.encounter.update({
         where: { id: adm.encounterId },
-        data: { status: 'CLOSED', closedAt: now },
+        data: { status: 'CLOSED', closedAt: now, version: { increment: 1 } },
       });
 
       return tx.admission.update({
@@ -358,6 +361,7 @@ export class IpdService {
           status: 'DISCHARGED',
           dischargedAt: now,
           dischargeSummary,
+          version: { increment: 1 },
         },
       });
     });

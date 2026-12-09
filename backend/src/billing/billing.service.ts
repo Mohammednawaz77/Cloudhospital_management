@@ -1,9 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
-import { generateCode } from '../common/utils/code-generator';
+import { generateCode, isUniqueViolation } from '../common/utils/code-generator';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 function toPaise(val: number | string | { toString(): string }): number {
@@ -24,6 +24,24 @@ export class BillingService {
 
   async listPaymentMethods() {
     return this.prisma.paymentMethod.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } });
+  }
+
+  /**
+   * Retries a write when a generated human code collides with an existing
+   * row (P2002). The code format itself is frozen (generateCode), only the
+   * random suffix is regenerated per attempt.
+   */
+  private async retryOnUniqueViolation<T>(fn: () => Promise<T>): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        lastError = err;
+        if (!isUniqueViolation(err)) throw err;
+      }
+    }
+    throw lastError;
   }
 
   async listInvoices(status?: string, patientId?: string) {
@@ -69,32 +87,36 @@ export class BillingService {
     const taxPaise = Math.round((taxablePaise * (input.taxPercent ?? 0)) / 100);
     const totalPaise = taxablePaise + taxPaise;
 
-    const invoice = await this.prisma.invoice.create({
-      data: {
-        invoiceNumber: generateCode('INV'),
-        patientId: input.patientId,
-        encounterId: input.encounterId || null,
-        invoiceType: input.invoiceType,
-        subtotal: fromPaise(subtotalPaise),
-        discount: fromPaise(discountPaise),
-        taxAmount: fromPaise(taxPaise),
-        totalAmount: fromPaise(totalPaise),
-        paidAmount: 0,
-        status: 'ISSUED',
-        issuedById: actor.id,
-        issuedAt: input.issuedAt ? new Date(input.issuedAt) : undefined,
-        items: {
-          create: input.items.map((i) => ({
-            description: i.description,
-            itemType: i.itemType,
-            quantity: i.quantity,
-            unitPrice: fromPaise(toPaise(i.unitPrice)),
-            lineTotal: fromPaise(i.quantity * toPaise(i.unitPrice)),
-          })),
-        },
-      },
-      include: { patient: true, items: true },
-    });
+    const invoice = await this.retryOnUniqueViolation(() =>
+      this.prisma.$transaction((tx) =>
+        tx.invoice.create({
+          data: {
+            invoiceNumber: generateCode('INV'),
+            patientId: input.patientId,
+            encounterId: input.encounterId || null,
+            invoiceType: input.invoiceType,
+            subtotal: fromPaise(subtotalPaise),
+            discount: fromPaise(discountPaise),
+            taxAmount: fromPaise(taxPaise),
+            totalAmount: fromPaise(totalPaise),
+            paidAmount: 0,
+            status: 'ISSUED',
+            issuedById: actor.id,
+            issuedAt: input.issuedAt ? new Date(input.issuedAt) : undefined,
+            items: {
+              create: input.items.map((i) => ({
+                description: i.description,
+                itemType: i.itemType,
+                quantity: i.quantity,
+                unitPrice: fromPaise(toPaise(i.unitPrice)),
+                lineTotal: fromPaise(i.quantity * toPaise(i.unitPrice)),
+              })),
+            },
+          },
+          include: { patient: true, items: true },
+        }),
+      ),
+    );
 
     await this.audit.log({
       userId: actor.id,
@@ -115,32 +137,36 @@ export class BillingService {
     if (!order) throw new NotFoundException('Lab order not found');
 
     const subtotalPaise = order.items.reduce((s, i) => s + toPaise(i.price), 0);
-    const invoice = await this.prisma.invoice.create({
-      data: {
-        invoiceNumber: generateCode('INV'),
-        patientId: order.patientId,
-        encounterId: order.encounterId,
-        invoiceType: 'LAB',
-        subtotal: fromPaise(subtotalPaise),
-        discount: 0,
-        taxAmount: 0,
-        totalAmount: fromPaise(subtotalPaise),
-        paidAmount: 0,
-        status: 'ISSUED',
-        issuedById: actorId,
-        items: {
-          create: order.items.map((i) => ({
-            description: `Lab Test: ${i.labTest.name} (${i.labTest.code})`,
-            itemType: 'LAB',
-            referenceId: i.id,
-            quantity: 1,
-            unitPrice: fromPaise(toPaise(i.price)),
-            lineTotal: fromPaise(toPaise(i.price)),
-          })),
-        },
-      },
-      include: { patient: true, items: true },
-    });
+    const invoice = await this.retryOnUniqueViolation(() =>
+      this.prisma.$transaction((tx) =>
+        tx.invoice.create({
+          data: {
+            invoiceNumber: generateCode('INV'),
+            patientId: order.patientId,
+            encounterId: order.encounterId,
+            invoiceType: 'LAB',
+            subtotal: fromPaise(subtotalPaise),
+            discount: 0,
+            taxAmount: 0,
+            totalAmount: fromPaise(subtotalPaise),
+            paidAmount: 0,
+            status: 'ISSUED',
+            issuedById: actorId,
+            items: {
+              create: order.items.map((i) => ({
+                description: `Lab Test: ${i.labTest.name} (${i.labTest.code})`,
+                itemType: 'LAB',
+                referenceId: i.id,
+                quantity: 1,
+                unitPrice: fromPaise(toPaise(i.price)),
+                lineTotal: fromPaise(toPaise(i.price)),
+              })),
+            },
+          },
+          include: { patient: true, items: true },
+        }),
+      ),
+    );
 
     await this.audit.log({
       userId: actorId,
@@ -164,7 +190,7 @@ export class BillingService {
 
     const updated = await this.prisma.invoice.update({
       where: { id: invoiceId },
-      data: { status: 'VOID' },
+      data: { status: 'VOID', version: { increment: 1 } },
     });
 
     await this.audit.log({
@@ -180,45 +206,50 @@ export class BillingService {
   }
 
   async recordPayment(
-    input: { invoiceId: string; paymentMethodId: string; amount: number; referenceNo?: string; notes?: string },
+    input: { invoiceId: string; paymentMethodId: string; amount: number; referenceNo?: string; notes?: string; version?: number },
     actorId: string,
     ipAddress?: string,
   ) {
     if (input.amount <= 0) throw new BadRequestException('Payment amount must be positive');
 
-    const payment = await this.prisma.$transaction(async (tx) => {
-      const inv = await tx.invoice.findUnique({ where: { id: input.invoiceId } });
-      if (!inv) throw new NotFoundException('Invoice not found');
-      if (inv.status === 'VOID') throw new BadRequestException('Cannot pay a voided invoice');
+    const payment = await this.retryOnUniqueViolation(() =>
+      this.prisma.$transaction(async (tx) => {
+        const inv = await tx.invoice.findUnique({ where: { id: input.invoiceId } });
+        if (!inv) throw new NotFoundException('Invoice not found');
+        if (inv.status === 'VOID') throw new BadRequestException('Cannot pay a voided invoice');
+        if (input.version !== undefined && inv.version !== input.version) {
+          throw new ConflictException('Invoice was modified by another user. Please reload and try again.');
+        }
 
-      const remainingPaise = toPaise(inv.totalAmount) - toPaise(inv.paidAmount);
-      const payPaise = toPaise(input.amount);
-      if (payPaise > remainingPaise) {
-        throw new BadRequestException(`Payment exceeds remaining balance (${fromPaise(remainingPaise).toFixed(2)})`);
-      }
+        const remainingPaise = toPaise(inv.totalAmount) - toPaise(inv.paidAmount);
+        const payPaise = toPaise(input.amount);
+        if (payPaise > remainingPaise) {
+          throw new BadRequestException(`Payment exceeds remaining balance (${fromPaise(remainingPaise).toFixed(2)})`);
+        }
 
-      const pay = await tx.payment.create({
-        data: {
-          receiptNumber: generateCode('RCP'),
-          invoiceId: inv.id,
-          paymentMethodId: input.paymentMethodId,
-          amount: fromPaise(payPaise),
-          referenceNo: input.referenceNo || null,
-          receivedById: actorId,
-          notes: input.notes || null,
-        },
-      });
+        const pay = await tx.payment.create({
+          data: {
+            receiptNumber: generateCode('RCP'),
+            invoiceId: inv.id,
+            paymentMethodId: input.paymentMethodId,
+            amount: fromPaise(payPaise),
+            referenceNo: input.referenceNo || null,
+            receivedById: actorId,
+            notes: input.notes || null,
+          },
+        });
 
-      const newPaidPaise = toPaise(inv.paidAmount) + payPaise;
-      const newStatus = newPaidPaise >= toPaise(inv.totalAmount) ? 'PAID' : 'PARTIAL';
+        const newPaidPaise = toPaise(inv.paidAmount) + payPaise;
+        const newStatus = newPaidPaise >= toPaise(inv.totalAmount) ? 'PAID' : 'PARTIAL';
 
-      await tx.invoice.update({
-        where: { id: inv.id },
-        data: { paidAmount: fromPaise(newPaidPaise), status: newStatus },
-      });
+        await tx.invoice.update({
+          where: { id: inv.id },
+          data: { paidAmount: fromPaise(newPaidPaise), status: newStatus, version: { increment: 1 } },
+        });
 
-      return pay;
-    });
+        return pay;
+      }),
+    );
 
     await this.audit.log({
       userId: actorId,
@@ -232,36 +263,42 @@ export class BillingService {
   }
 
   async recordRefund(
-    input: { invoiceId: string; amount: number; reason: string },
+    input: { invoiceId: string; amount: number; reason: string; version?: number },
     actorId: string,
     ipAddress?: string,
   ) {
     const inv = await this.prisma.invoice.findUnique({ where: { id: input.invoiceId } });
     if (!inv) throw new NotFoundException('Invoice not found');
+    if (input.version !== undefined && inv.version !== input.version) {
+      throw new ConflictException('Invoice was modified by another user. Please reload and try again.');
+    }
     if (input.amount <= 0 || input.amount > Number(inv.paidAmount)) {
       throw new BadRequestException('Refund amount must be between 0 and paid amount');
     }
 
-    const refund = await this.prisma.$transaction(async (tx) => {
-      const r = await tx.refund.create({
-        data: {
-          refundNumber: generateCode('RFD'),
-          invoiceId: inv.id,
-          amount: input.amount,
-          reason: input.reason,
-          approvedById: actorId,
-        },
-      });
-      const nextPaid = Math.max(0, Number(inv.paidAmount) - input.amount);
-      await tx.invoice.update({
-        where: { id: inv.id },
-        data: {
-          paidAmount: nextPaid,
-          status: nextPaid === 0 ? 'ISSUED' : 'PARTIAL',
-        },
-      });
-      return r;
-    });
+    const refund = await this.retryOnUniqueViolation(() =>
+      this.prisma.$transaction(async (tx) => {
+        const r = await tx.refund.create({
+          data: {
+            refundNumber: generateCode('RFD'),
+            invoiceId: inv.id,
+            amount: input.amount,
+            reason: input.reason,
+            approvedById: actorId,
+          },
+        });
+        const nextPaid = Math.max(0, Number(inv.paidAmount) - input.amount);
+        await tx.invoice.update({
+          where: { id: inv.id },
+          data: {
+            paidAmount: nextPaid,
+            status: nextPaid === 0 ? 'ISSUED' : 'PARTIAL',
+            version: { increment: 1 },
+          },
+        });
+        return r;
+      }),
+    );
 
     await this.audit.log({
       userId: actorId,
@@ -282,16 +319,18 @@ export class BillingService {
     input: { category: string; description: string; amount: number; incurredAt: string },
     actorId: string,
   ) {
-    const exp = await this.prisma.expense.create({
-      data: {
-        expenseCode: generateCode('EXP'),
-        category: input.category,
-        description: input.description,
-        amount: input.amount,
-        incurredAt: new Date(input.incurredAt),
-        recordedById: actorId,
-      },
-    });
+    const exp = await this.retryOnUniqueViolation(() =>
+      this.prisma.expense.create({
+        data: {
+          expenseCode: generateCode('EXP'),
+          category: input.category,
+          description: input.description,
+          amount: input.amount,
+          incurredAt: new Date(input.incurredAt),
+          recordedById: actorId,
+        },
+      }),
+    );
     await this.audit.log({ userId: actorId, action: 'EXPENSE_CREATED', entityType: 'expense', entityId: exp.id });
     return exp;
   }

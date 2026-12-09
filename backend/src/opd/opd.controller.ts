@@ -31,6 +31,7 @@ const receptionVisitSchema = z.object({
 
 const closeEncounterSchema = z.object({
   reason: z.enum(['BILLED', 'LEFT', 'MISTAKE']),
+  version: z.coerce.number().int().min(1).optional(),
 });
 
 const consultationSchema = z.object({
@@ -105,7 +106,7 @@ export class OpdController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.opdService.closeOpdEncounter(id, actor.id, body.reason, req.ip);
+    return this.opdService.closeOpdEncounter(id, actor.id, body.reason, req.ip, body.version);
   }
 
   @Get('consultations')

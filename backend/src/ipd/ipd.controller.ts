@@ -66,6 +66,7 @@ const transferSchema = z.object({
 
 const dischargeSchema = z.object({
   dischargeSummary: z.string().min(2),
+  version: z.coerce.number().int().min(1).optional(),
 });
 
 @Controller('ipd')
@@ -182,7 +183,7 @@ export class IpdController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.ipdService.discharge(id, body.dischargeSummary, actor, req.ip);
+    return this.ipdService.discharge(id, body.dischargeSummary, actor, req.ip, body.version);
   }
 
   @Get('admissions/:id/admission.pdf')

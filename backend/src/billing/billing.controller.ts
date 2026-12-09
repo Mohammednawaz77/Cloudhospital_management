@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { BillingService } from './billing.service';
@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { IdempotencyInterceptor } from '../common/interceptors/idempotency.interceptor';
 
 const createInvoiceSchema = z.object({
   patientId: z.string().uuid(),
@@ -31,12 +32,14 @@ const paymentSchema = z.object({
   amount: z.coerce.number().positive(),
   referenceNo: z.string().optional(),
   notes: z.string().optional(),
+  version: z.coerce.number().int().min(1).optional(),
 });
 
 const refundSchema = z.object({
   invoiceId: z.string().uuid(),
   amount: z.coerce.number().positive(),
   reason: z.string().min(2),
+  version: z.coerce.number().int().min(1).optional(),
 });
 
 const voidSchema = z.object({
@@ -69,6 +72,7 @@ export class BillingController {
 
   @Post('invoices')
   @RequirePermissions('billing:write')
+  @UseInterceptors(IdempotencyInterceptor)
   async createInvoice(
     @Body(new ZodValidationPipe(createInvoiceSchema)) body: z.infer<typeof createInvoiceSchema>,
     @CurrentUser() actor: AuthenticatedUser,
@@ -79,6 +83,7 @@ export class BillingController {
 
   @Post('lab-orders/:id/invoice')
   @RequirePermissions('billing:write')
+  @UseInterceptors(IdempotencyInterceptor)
   async invoiceLabOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -100,6 +105,7 @@ export class BillingController {
 
   @Post('payments')
   @RequirePermissions('billing:write')
+  @UseInterceptors(IdempotencyInterceptor)
   async recordPayment(
     @Body(new ZodValidationPipe(paymentSchema)) body: z.infer<typeof paymentSchema>,
     @CurrentUser() actor: AuthenticatedUser,
@@ -110,6 +116,7 @@ export class BillingController {
 
   @Post('refunds')
   @RequirePermissions('billing:refund')
+  @UseInterceptors(IdempotencyInterceptor)
   async recordRefund(
     @Body(new ZodValidationPipe(refundSchema)) body: z.infer<typeof refundSchema>,
     @CurrentUser() actor: AuthenticatedUser,

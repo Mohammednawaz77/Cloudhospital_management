@@ -45,7 +45,7 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
     const { start } = istDayBounds();
     const res = await this.prisma.encounter.updateMany({
       where: { type: 'OPD', status: 'OPEN', startedAt: { lt: start } },
-      data: { status: 'CLOSED', closedAt: new Date() },
+      data: { status: 'CLOSED', closedAt: new Date(), version: { increment: 1 } },
     });
     if (res.count > 0) {
       this.logger.log(`Auto-closed ${res.count} expired OPD visit(s)`);
@@ -466,7 +466,7 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
 
       await tx.encounter.update({
         where: { id: input.encounterId },
-        data: { status: 'COMPLETED', closedAt: new Date() },
+        data: { status: 'COMPLETED', closedAt: new Date(), version: { increment: 1 } },
       });
 
       if (encounter.appointmentId) {
@@ -495,15 +495,19 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
     actorId: string,
     reason: 'BILLED' | 'LEFT' | 'MISTAKE',
     ipAddress?: string,
+    expectedVersion?: number,
   ) {
     const encounter = await this.prisma.encounter.findUnique({ where: { id: encounterId } });
     if (!encounter) throw new NotFoundException('OPD encounter not found');
+    if (expectedVersion !== undefined && encounter.version !== expectedVersion) {
+      throw new ConflictException('Visit was modified by another user. Please reload and try again.');
+    }
     if (encounter.status === 'CLOSED') throw new BadRequestException('Encounter already closed');
 
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.encounter.update({
         where: { id: encounterId },
-        data: { status: 'CLOSED', closedAt: new Date() },
+        data: { status: 'CLOSED', closedAt: new Date(), version: { increment: 1 } },
       });
 
       if (encounter.appointmentId) {
