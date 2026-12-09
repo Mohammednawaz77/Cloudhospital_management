@@ -12,8 +12,17 @@ build/
 .env
 .env.local
 .env.*.local
+.env.production
+.env.staging
 backend/.env
 frontend/.env
+
+# Secrets & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+.env.docker
 
 # Logs
 logs/
@@ -31,6 +40,9 @@ database/migrations/*.sql.bak
 deployment/backups/*.sql
 deployment/backups/*.dump
 deployment/backups/*.tar.gz
+deployment/backups/*.enc
+deployment/backups/*.json.gz
+deployment/nginx/certs/
 
 # Uploads & generated PDFs (runtime)
 backend/uploads/
