@@ -73,7 +73,7 @@ interface PatientOption {
   phone: string;
 }
 
-type Section = 'create' | 'enter-results' | 'verify' | 'reports';
+type Section = 'overview' | 'create' | 'enter-results' | 'verify' | 'reports' | 'catalog';
 const PAGE = 30;
 const newParam = () => ({ name: '', unit: '', referenceRange: '' });
 const PENDING_STATUSES = ['ORDERED', 'PROCESSING', 'REJECTED'];
@@ -92,6 +92,42 @@ export function LaboratoryPage() {
   const canReports = hasPermission('billing:read');
 
   const [activeSection, setActiveSection] = useState<Section>('reports');
+  
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState('');
+  const [editingTestId, setEditingTestId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    name: string;
+    code: string;
+    categoryId: string;
+    sampleType: string;
+    price: string;
+    isActive: boolean;
+    parameters: Array<{
+      id?: string;
+      name: string;
+      unit: string;
+      referenceRange: string;
+      normalMin: number | null;
+      normalMax: number | null;
+      maleMin: number | null;
+      maleMax: number | null;
+      femaleMin: number | null;
+      femaleMax: number | null;
+      isQualitative: boolean;
+    }>;
+  }>({
+    name: '',
+    code: '',
+    categoryId: '',
+    sampleType: 'Blood',
+    price: '0',
+    isActive: true,
+    parameters: []
+  });
+  const [showNewTestModal, setShowNewTestModal] = useState(false);
+  const [showNewCategoryModal, setShowNewCategoryModal] = useState(false);
+  const [newCategory, setNewCategory] = useState({ code: '', name: '' });
 
   const [orders, setOrders] = useState<SummaryOrder[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -122,7 +158,6 @@ export function LaboratoryPage() {
   const [testSearch, setTestSearch] = useState('');
 
   const [newTest, setNewTest] = useState({ categoryId: '', code: '', name: '', sampleType: 'Blood', price: '', parameters: [newParam()] });
-  const [newCategory, setNewCategory] = useState({ code: '', name: '' });
 
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -211,6 +246,19 @@ export function LaboratoryPage() {
     const active = tests.filter((t) => t.isActive);
     return q ? active.filter((t) => t.name.toLowerCase().includes(q) || t.code.toLowerCase().includes(q)) : active;
   }, [tests, testSearch]);
+
+  const catalogFilteredTests = useMemo(() => {
+    let result = tests;
+    if (catalogSearch.trim()) {
+      const q = catalogSearch.trim().toLowerCase();
+      result = result.filter((t) => t.name.toLowerCase().includes(q) || t.code.toLowerCase().includes(q));
+    }
+    if (catalogCategoryFilter) {
+      result = result.filter((t) => t.categoryId === catalogCategoryFilter);
+    }
+    return result;
+  }, [tests, catalogSearch, catalogCategoryFilter]);
+
   const testsByCategory = useMemo(() => {
     const map = new Map<string, LabTest[]>();
     for (const t of filteredTests) {
@@ -275,6 +323,177 @@ export function LaboratoryPage() {
       await apiFetch(`/laboratory/tests/${t.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !t.isActive }) });
       setCatalogueLoaded(false); await loadCatalogue();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to update test'); }
+  };
+
+  // ===== CATALOG MANAGEMENT FUNCTIONS =====
+  
+  const initEditForm = () => {
+    setEditForm({
+      name: '',
+      code: '',
+      categoryId: categories[0]?.id || '',
+      sampleType: 'Blood',
+      price: '0',
+      isActive: true,
+      parameters: [{
+        name: '',
+        unit: '',
+        referenceRange: '',
+        normalMin: null,
+        normalMax: null,
+        maleMin: null,
+        maleMax: null,
+        femaleMin: null,
+        femaleMax: null,
+        isQualitative: false
+      }]
+    });
+  };
+
+  const startEditTest = (t: LabTest) => {
+    setEditingTestId(t.id);
+    setEditForm({
+      name: t.name,
+      code: t.code,
+      categoryId: t.categoryId,
+      sampleType: t.sampleType,
+      price: String(t.price),
+      isActive: t.isActive,
+      parameters: t.parameters.map((p) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit || '',
+        referenceRange: p.referenceRange || '',
+        normalMin: p.normalMin ? Number(p.normalMin) : null,
+        normalMax: p.normalMax ? Number(p.normalMax) : null,
+        maleMin: p.normalMin && p.name.includes('(Male)') ? Number(p.normalMin) : null,
+        maleMax: p.normalMax && p.name.includes('(Male)') ? Number(p.normalMax) : null,
+        femaleMin: p.normalMin && p.name.includes('(Female)') ? Number(p.normalMin) : null,
+        femaleMax: p.normalMax && p.name.includes('(Female)') ? Number(p.normalMax) : null,
+        isQualitative: p.normalMin === null && p.normalMax === null && (p.referenceRange || '').length > 0
+      }))
+    });
+  };
+
+  const cancelEditTest = () => {
+    setEditingTestId(null);
+    setEditForm({
+      name: '', code: '', categoryId: '', sampleType: 'Blood', price: '0', isActive: true, parameters: []
+    });
+  };
+
+  const updateParameter = (idx: number, updates: any) => {
+    setEditForm((prev) => ({
+      ...prev,
+      parameters: prev.parameters.map((p, i) => i === idx ? { ...p, ...updates } : p)
+    }));
+  };
+
+  const addParameter = () => {
+    setEditForm((prev) => ({
+      ...prev,
+      parameters: [...prev.parameters, {
+        name: '', unit: '', referenceRange: '', normalMin: null, normalMax: null,
+        maleMin: null, maleMax: null, femaleMin: null, femaleMax: null, isQualitative: false
+      }]
+    }));
+  };
+
+  const removeParameter = (idx: number) => {
+    setEditForm((prev) => ({
+      ...prev,
+      parameters: prev.parameters.filter((_, i) => i !== idx)
+    }));
+  };
+
+  const createTest = async () => {
+    if (!editForm.name || !editForm.code || !editForm.categoryId) {
+      setError('Name, Code, and Category are required');
+      return;
+    }
+    setError(null);
+    try {
+      const params = editForm.parameters.filter((p) => p.name.trim()).map((p) => ({
+        name: p.name,
+        unit: p.unit || null,
+        referenceRange: p.referenceRange || null,
+        normalMin: p.normalMin,
+        normalMax: p.normalMax,
+        displayOrder: 0
+      }));
+      await apiFetch('/laboratory/tests', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: editForm.code,
+          name: editForm.name,
+          categoryId: editForm.categoryId,
+          sampleType: editForm.sampleType,
+          price: Number(editForm.price),
+          isActive: editForm.isActive,
+          parameters: params
+        })
+      });
+      setShowNewTestModal(false);
+      setMessage('Test created successfully.');
+      setCatalogueLoaded(false);
+      await loadCatalogue();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create test');
+    }
+  };
+
+  const saveTest = async (id: string) => {
+    if (!editForm.name || !editForm.code || !editForm.categoryId) {
+      setError('Name, Code, and Category are required');
+      return;
+    }
+    setError(null);
+    try {
+      const params = editForm.parameters.filter((p) => p.name.trim()).map((p, idx) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit || null,
+        referenceRange: p.referenceRange || null,
+        normalMin: p.normalMin,
+        normalMax: p.normalMax,
+        displayOrder: idx
+      }));
+      await apiFetch(`/laboratory/tests/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editForm.name,
+          code: editForm.code,
+          categoryId: editForm.categoryId,
+          sampleType: editForm.sampleType,
+          price: Number(editForm.price),
+          isActive: editForm.isActive,
+          parameters: params
+        })
+      });
+      setEditingTestId(null);
+      setMessage('Test updated successfully.');
+      setCatalogueLoaded(false);
+      await loadCatalogue();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update test');
+    }
+  };
+
+  const createCategory = async () => {
+    if (!newCategory.code || !newCategory.name) {
+      setError('Code and Name are required');
+      return;
+    }
+    setError(null);
+    try {
+      await apiFetch('/laboratory/categories', { method: 'POST', body: JSON.stringify(newCategory) });
+      setShowNewCategoryModal(false);
+      setMessage('Category created successfully.');
+      setCatalogueLoaded(false);
+      await loadCatalogue();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create category');
+    }
   };
 
   const savePrice = async (id: string) => {
@@ -524,6 +743,32 @@ export function LaboratoryPage() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {isSuperAdmin && (
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setActiveSection('overview')}
+              className={`px-3 py-1.5 rounded-md ${activeSection === 'overview' ? 'bg-medical-600 text-white' : 'text-slate-600'}`}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('catalog')}
+              className={`px-3 py-1.5 rounded-md ${activeSection === 'catalog' ? 'bg-medical-600 text-white' : 'text-slate-600'}`}
+            >
+              Test Catalog
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('reports')}
+              className={`px-3 py-1.5 rounded-md ${activeSection === 'reports' ? 'bg-medical-600 text-white' : 'text-slate-600'}`}
+            >
+              Reports
+            </button>
           </div>
         )}
 
@@ -779,6 +1024,342 @@ export function LaboratoryPage() {
             )}
 
             {entryLoading && <div className="p-6 text-center text-sm text-slate-400">Loading order...</div>}
+          </div>
+        )}
+
+        {activeSection === 'catalog' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl border p-5 shadow-sm flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+              <div className="flex-1">
+                <h2 className="font-semibold text-slate-800 mb-3">Test Catalog Management</h2>
+                <p className="text-sm text-slate-500">Manage laboratory tests, categories, reference ranges, and pricing. Gender-specific ranges are auto-detected from reference range text.</p>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => { setShowNewTestModal(true); initEditForm(); }} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold flex items-center gap-2"><Plus className="w-4 h-4" /> Add Test</button>
+                <button onClick={() => { setNewCategory({ code: '', name: '' }); setShowNewCategoryModal(true); }} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold flex items-center gap-2"><Plus className="w-4 h-4" /> Add Category</button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border shadow-sm">
+              <div className="px-5 py-3 border-b bg-slate-50 flex flex-wrap gap-4">
+                <input placeholder="Search test code, name..." value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)} className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border text-sm" />
+                <select value={catalogCategoryFilter} onChange={(e) => setCatalogCategoryFilter(e.target.value)} className="px-3 py-2 rounded-lg border text-sm bg-white min-w-[200px]">
+                  <option value="">All Categories</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2">Code</th>
+                      <th className="px-4 py-2">Name</th>
+                      <th className="px-4 py-2">Category</th>
+                      <th className="px-4 py-2">Sample Type</th>
+                      <th className="px-4 py-2">Parameters</th>
+                      <th className="px-4 py-2">Price</th>
+                      <th className="px-4 py-2">Status</th>
+                      <th className="px-4 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTests.map((t) => (
+                      <tr key={t.id}>
+                        <td className="px-4 py-2 font-mono text-xs">{t.code}</td>
+                        <td className="px-4 py-2 font-medium">{t.name}</td>
+                        <td className="px-4 py-2 text-xs">{categories.find((c) => c.id === t.categoryId)?.name || '—'}</td>
+                        <td className="px-4 py-2 text-xs">{t.sampleType}</td>
+                        <td className="px-4 py-2 text-xs">{t.parameters.map((p) => p.name).join(', ')}</td>
+                        <td className="px-4 py-2">
+                          {editingTestId === t.id ? (
+                            <input autoFocus type="number" min="0" step="0.01" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-24 px-2 py-1 rounded border text-sm" />
+                          ) : (
+                            <span className="inline-flex items-center gap-2">{currency}{Number(t.price).toFixed(2)}<button onClick={() => startEditTest(t)} className="text-xs font-medium text-medical-700">Edit</button></span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2">
+                          {editingTestId === t.id ? (
+                            <select value={editForm.isActive ? 'true' : 'false'} onChange={(e) => setEditForm({ ...editForm, isActive: e.target.value === 'true' })} className="px-2 py-1 rounded border text-xs">
+                              <option value="true">Active</option>
+                              <option value="false">Inactive</option>
+                            </select>
+                          ) : (
+                            <span className={`px-2 py-0.5 rounded-full text-xs ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-right">
+                          {editingTestId === t.id ? (
+                            <div className="flex items-center justify-end gap-1">
+                              <button onClick={() => saveTest(t.id)} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-600 text-white">Save</button>
+                              <button onClick={() => cancelEditTest()} className="px-3 py-1.5 rounded text-xs font-semibold border border-slate-300 text-slate-700">Cancel</button>
+                            </div>
+                          ) : (
+                            <button onClick={() => startEditTest(t)} className="text-xs font-medium text-medical-700">Edit Details</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredTests.length === 0 && (
+                      <tr><td colSpan={8} className="px-4 py-6 text-center text-slate-400">No tests found.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Edit Test Modal */}
+            {editingTestId && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+                <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+                  <div className="px-6 py-4 border-b bg-slate-50 flex items-center justify-between sticky top-0 bg-white">
+                    <h3 className="font-semibold text-slate-800">Edit Test: {editForm.code} — {editForm.name}</h3>
+                    <button onClick={cancelEditTest} className="text-slate-500 hover:text-slate-700 text-xl leading-none">&times;</button>
+                  </div>
+                  <div className="p-6 space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Test Name *</label>
+                        <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Test Code *</label>
+                        <input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-mono" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Category *</label>
+                        <select value={editForm.categoryId} onChange={(e) => setEditForm({ ...editForm, categoryId: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Sample Type *</label>
+                        <input value={editForm.sampleType} onChange={(e) => setEditForm({ ...editForm, sampleType: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Price ({currency}) *</label>
+                        <input type="number" min="0" step="0.01" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-semibold" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Status</label>
+                        <select value={editForm.isActive ? 'true' : 'false'} onChange={(e) => setEditForm({ ...editForm, isActive: e.target.value === 'true' })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="border-t pt-6">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-semibold text-slate-800">Parameters ({editForm.parameters.length})</h4>
+                        <button onClick={() => addParameter()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100"><Plus className="w-3.5 h-3.5" /> Add Parameter</button>
+                      </div>
+
+                      {editForm.parameters.map((p, idx) => (
+                        <div key={idx} className="space-y-3 p-4 bg-slate-50 rounded-lg border border-slate-100">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-sm">Parameter #{idx + 1}</span>
+                            {editForm.parameters.length > 1 && (
+                              <button onClick={() => removeParameter(idx)} className="text-red-600 text-xs font-medium inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Remove</button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Parameter Name *</label>
+                              <input value={p.name} onChange={(e) => updateParameter(idx, { ...p, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Unit</label>
+                              <input value={p.unit} onChange={(e) => updateParameter(idx, { ...p, unit: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Reference Range (display)</label>
+                              <input value={p.referenceRange} onChange={(e) => updateParameter(idx, { ...p, referenceRange: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Qualitative?</label>
+                              <select value={p.isQualitative ? 'true' : 'false'} onChange={(e) => updateParameter(idx, { ...p, isQualitative: e.target.value === 'true' })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                                <option value="false">Numeric</option>
+                                <option value="true">Qualitative (Neg/Pos/Normal)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                            <div className="md:col-span-2">
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Unisex Range (min - max)</label>
+                              <div className="flex items-center gap-2">
+                                <input type="number" step="any" placeholder="Min" value={p.normalMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, normalMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-24 px-2 py-1.5 rounded border text-sm" />
+                                <span className="text-slate-400">to</span>
+                                <input type="number" step="any" placeholder="Max" value={p.normalMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, normalMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-24 px-2 py-1.5 rounded border text-sm" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Male Min</label>
+                              <input type="number" step="any" placeholder="Min" value={p.maleMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, maleMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Male Max</label>
+                              <input type="number" step="any" placeholder="Max" value={p.maleMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, maleMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Female Min</label>
+                              <input type="number" step="any" placeholder="Min" value={p.femaleMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, femaleMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Female Max</label>
+                              <input type="number" step="any" placeholder="Max" value={p.femaleMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, femaleMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex justify-end gap-3 border-t pt-4">
+                      <button onClick={cancelEditTest} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold">Cancel</button>
+                      <button onClick={() => saveTest(editingTestId!)} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Save Test</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* New Test Modal */}
+            {showNewTestModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+                <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+                  <div className="px-6 py-4 border-b bg-slate-50 flex items-center justify-between sticky top-0 bg-white">
+                    <h3 className="font-semibold text-slate-800">Add New Test</h3>
+                    <button onClick={() => setShowNewTestModal(false)} className="text-slate-500 hover:text-slate-700 text-xl leading-none">&times;</button>
+                  </div>
+                  <div className="p-6 space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Test Name *</label>
+                        <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Test Code *</label>
+                        <input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-mono" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Category *</label>
+                        <select value={editForm.categoryId} onChange={(e) => setEditForm({ ...editForm, categoryId: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Sample Type *</label>
+                        <input value={editForm.sampleType} onChange={(e) => setEditForm({ ...editForm, sampleType: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Price ({currency}) *</label>
+                        <input type="number" min="0" step="0.01" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-semibold" />
+                      </div>
+                    </div>
+
+                    <div className="border-t pt-6">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-semibold text-slate-800">Parameters ({editForm.parameters.length})</h4>
+                        <button onClick={addParameter} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-medical-50 text-medical-700 text-xs font-semibold border border-medical-100"><Plus className="w-3.5 h-3.5" /> Add Parameter</button>
+                      </div>
+
+                      {editForm.parameters.map((p, idx) => (
+                        <div key={idx} className="space-y-3 p-4 bg-slate-50 rounded-lg border border-slate-100">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-sm">Parameter #{idx + 1}</span>
+                            {editForm.parameters.length > 1 && (
+                              <button onClick={() => removeParameter(idx)} className="text-red-600 text-xs font-medium inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Remove</button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Parameter Name *</label>
+                              <input value={p.name} onChange={(e) => updateParameter(idx, { ...p, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Unit</label>
+                              <input value={p.unit} onChange={(e) => updateParameter(idx, { ...p, unit: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Reference Range (display)</label>
+                              <input value={p.referenceRange} onChange={(e) => updateParameter(idx, { ...p, referenceRange: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Qualitative?</label>
+                              <select value={p.isQualitative ? 'true' : 'false'} onChange={(e) => updateParameter(idx, { ...p, isQualitative: e.target.value === 'true' })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                                <option value="false">Numeric</option>
+                                <option value="true">Qualitative (Neg/Pos/Normal)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                            <div className="md:col-span-2">
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Unisex Range (min - max)</label>
+                              <div className="flex items-center gap-2">
+                                <input type="number" step="any" placeholder="Min" value={p.normalMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, normalMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-24 px-2 py-1.5 rounded border text-sm" />
+                                <span className="text-slate-400">to</span>
+                                <input type="number" step="any" placeholder="Max" value={p.normalMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, normalMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-24 px-2 py-1.5 rounded border text-sm" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Male Min</label>
+                              <input type="number" step="any" placeholder="Min" value={p.maleMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, maleMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Male Max</label>
+                              <input type="number" step="any" placeholder="Max" value={p.maleMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, maleMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Female Min</label>
+                              <input type="number" step="any" placeholder="Min" value={p.femaleMin ?? ''} onChange={(e) => updateParameter(idx, { ...p, femaleMin: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">Female Max</label>
+                              <input type="number" step="any" placeholder="Max" value={p.femaleMax ?? ''} onChange={(e) => updateParameter(idx, { ...p, femaleMax: e.target.value ? parseFloat(e.target.value) : null })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex justify-end gap-3 border-t pt-4">
+                      <button onClick={() => setShowNewTestModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold">Cancel</button>
+                      <button onClick={createTest} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Create Test</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* New Category Modal */}
+            {showNewCategoryModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+                <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
+                  <div className="px-6 py-4 border-b bg-slate-50 flex items-center justify-between">
+                    <h3 className="font-semibold text-slate-800">Add Category</h3>
+                    <button onClick={() => setShowNewCategoryModal(false)} className="text-slate-500 hover:text-slate-700 text-xl leading-none">&times;</button>
+                  </div>
+                  <div className="p-6 space-y-4">
+                    <input placeholder="Code *" value={newCategory.code} onChange={(e) => setNewCategory({ ...newCategory, code: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-mono" />
+                    <input placeholder="Name *" value={newCategory.name} onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setShowNewCategoryModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold">Cancel</button>
+                      <button onClick={createCategory} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Create</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
