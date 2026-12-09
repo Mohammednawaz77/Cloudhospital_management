@@ -79,6 +79,17 @@ Last drill: 2026-12-09 (Phase 1) — Neon prod backup (796 rows) restored into
 a disposable Neon database; all shared-column checksums identical; disposable
 dropped afterwards.
 
+Phase 1 migration `20261209_phase1_safety` applied to Neon (prod) on
+2026-12-09 after a fresh encrypted backup (797 rows,
+`deployment/backups/cloudhospital_2026-12-09T21-24-02.json.enc`). Baseline
+diff before regenerating showed identical counts on every clinical/financial
+table; hash changes were additive columns only (`deleted_at`/`version`/
+`is_active`) plus volatile `sessions`/`audit_logs`/`backup_logs` (+1 each from
+the verification login/backup) and `users.lastLoginAt`. Post-migration
+baseline regenerated (55 tables, 799 rows) and `--verify` green. Print
+snapshots 4/4 green. `BACKUP_PASSPHRASE` is set in root `.env` (untracked) —
+rotate/store off-box before production.
+
 ## 6. Incident response (first 30 minutes)
 
 1. **Patient-safety/data-loss first:** stop the app (`docker compose stop app`)

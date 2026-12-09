@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-09T21:05:41.081Z",
+  "generatedAt": "2026-12-09T21:31:11.038Z",
   "generator": "backend/scripts/frozen-baseline.ts",
   "tables": {
     "users": {
       "count": 14,
-      "sha256": "9240afed20823018261880beffd891058fb34d9396334ccd78a1b0e383e02e44"
+      "sha256": "130b5e4c503095ef220b56e449ad2a413a0e2d3dfad0cc0d5c966a7ee0070cf2"
     },
     "roles": {
       "count": 10,
@@ -23,8 +23,8 @@
       "sha256": "32432fef56a924923988f8f16d7c0b8ff482e4b248740710851303ae888dc72d"
     },
     "sessions": {
-      "count": 52,
-      "sha256": "dec8eb0886ced94727ae71e7a733dc6af7f88a071499bd6cba4351c7067e7feb"
+      "count": 53,
+      "sha256": "f452f49d027aed7f0ad1db4e2c9faa339e94ee2bca227c21ada1389d48c4c389"
     },
     "password_reset_tokens": {
       "count": 0,
@@ -60,7 +60,7 @@
     },
     "encounters": {
       "count": 5,
-      "sha256": "620e1627c8cdffe255bf206c8199872fccc77dde7298b2d42ef0bd9b83348fc5"
+      "sha256": "22a472602d96980ce0c00b1adc1327b03710fc3d88b3d58f6325a3509887ac9d"
     },
     "consultations": {
       "count": 0,
@@ -104,7 +104,7 @@
     },
     "lab_categories": {
       "count": 30,
-      "sha256": "87e841624c2f78dd3713ef55ecd3819921d08033baebdf05203a9e5ef8891526"
+      "sha256": "83ca8c1d9497976fd09272c06aa08d97e1405dd39ca38812d61210c5c9216d6d"
     },
     "lab_tests": {
       "count": 162,
@@ -116,7 +116,7 @@
     },
     "lab_orders": {
       "count": 1,
-      "sha256": "69595b73d16d64cbe10ba12fa69247ce411dd618f59e7b7204641df8a009a64a"
+      "sha256": "b6f5cb1e17fec67d7722f92cae1b2fd7af6cecc95927006e6b4bb7ca523ce519"
     },
     "lab_order_items": {
       "count": 1,
@@ -156,7 +156,7 @@
     },
     "medicine_batches": {
       "count": 1,
-      "sha256": "d1abe293d90a87f3e64074820d3baa8c44e92a3efda12f805b453a1dc70f202b"
+      "sha256": "d70aa49ac88a64fbeb0608f69a1f93023a9b6f2ea7e113b9a65abab9fdaca709"
     },
     "stock_movements": {
       "count": 2,
@@ -184,7 +184,7 @@
     },
     "invoices": {
       "count": 6,
-      "sha256": "ca5146cdf8033959a86816ac4508f377574bd3a74747fc090928419be682751a"
+      "sha256": "36d94549fba749292ddfef7e3ed0be388bcc8cda11b2a50babf0e472c60e306a"
     },
     "invoice_items": {
       "count": 6,
@@ -203,16 +203,16 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "audit_logs": {
-      "count": 124,
-      "sha256": "d9bf01ca7b2904ab4eec51433c3647ad7ba137b6cd2378cddd1bd52cb4ea0942"
+      "count": 125,
+      "sha256": "c2928d9edd88f4df93bb1006f2fbddb1f04e52f1ee34870ea3a252f84d900fe7"
     },
     "system_settings": {
       "count": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "backup_logs": {
-      "count": 4,
-      "sha256": "9fb8c4b25b6b5d97f22ad10cc3475dbda8ae964ef240c70c4dbce252caa3a1b7"
+      "count": 5,
+      "sha256": "7f4f3467ddd5d47782657f3eabfbb12792f0d40c769418bbbbf2213bed728c62"
     },
     "code_counters": {
       "count": 3,
@@ -220,7 +220,7 @@
     },
     "idempotency_keys": {
       "count": 0,
-      "sha256": "missing-table"
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
   }
 }
