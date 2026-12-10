@@ -9,6 +9,7 @@ import {
   assertDoctorRecordAccess,
   getDoctorIdForUser,
 } from '../common/utils/doctor-access';
+import { istTodayStart } from '../common/utils/hospital-date';
 
 @Injectable()
 export class PharmacyService {
@@ -47,8 +48,7 @@ export class PharmacyService {
   }
 
   async listStock() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = istTodayStart();
 
     const batches = await this.prisma.medicineBatch.findMany({
       where: {
@@ -287,8 +287,7 @@ export class PharmacyService {
     actorId: string,
     ipAddress?: string,
   ) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = istTodayStart();
 
     const sale = await this.prisma.$transaction(async (tx) => {
       let resolvedPatientId = input.patientId || null;

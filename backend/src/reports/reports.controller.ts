@@ -4,6 +4,7 @@ import { ReportsService } from './reports.service';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 @Controller('reports')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
@@ -49,3 +50,7 @@ export class ReportsController {
     res.send(buffer);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/reports/:type', summary: 'Report data by type (IST date range)', tags: ['Reports'] });
+registerOpenApiRoute({ method: 'get', path: '/reports/:type/export.csv', summary: 'Report CSV export', tags: ['Reports'] });
+registerOpenApiRoute({ method: 'get', path: '/reports/:type/export.pdf', summary: 'Report PDF export', tags: ['Reports'] });

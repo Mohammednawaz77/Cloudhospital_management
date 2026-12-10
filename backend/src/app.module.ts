@@ -21,6 +21,7 @@ import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { BillingModule } from './billing/billing.module';
 import { ReportsModule } from './reports/reports.module';
 import { HealthModule } from './health/health.module';
+import { OpenApiModule } from './openapi/openapi.module';
 import { validateEnv } from './config/env.validation';
 
 @Module({
@@ -54,6 +55,7 @@ import { validateEnv } from './config/env.validation';
     BillingModule,
     ReportsModule,
     HealthModule,
+    OpenApiModule,
   ],
   providers: [
     {

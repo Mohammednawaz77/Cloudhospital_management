@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequireAnyPermissions, RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createStaffSchema = z.object({
   firstName: z.string().min(1).max(80),
@@ -146,3 +147,14 @@ export class StaffController {
     return this.staffService.updateDoctor(id, body, actor.id, req.ip);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/departments', summary: 'List departments', tags: ['Staff'] });
+registerOpenApiRoute({ method: 'post', path: '/departments', summary: 'Create department', tags: ['Staff'], requestSchema: createDepartmentSchema });
+registerOpenApiRoute({ method: 'get', path: '/staff', summary: 'List staff', tags: ['Staff'] });
+registerOpenApiRoute({ method: 'post', path: '/staff', summary: 'Create staff member', tags: ['Staff'], requestSchema: createStaffSchema });
+registerOpenApiRoute({ method: 'get', path: '/doctors', summary: 'List doctors', tags: ['Staff'] });
+registerOpenApiRoute({ method: 'post', path: '/doctors', summary: 'Create doctor profile', tags: ['Staff'], requestSchema: createDoctorSchema });
+registerOpenApiRoute({ method: 'delete', path: '/staff/:id', summary: 'Soft-delete staff member', tags: ['Staff'] });
+registerOpenApiRoute({ method: 'patch', path: '/staff/:id', summary: 'Update staff member', tags: ['Staff'], requestSchema: updateStaffSchema });
+registerOpenApiRoute({ method: 'delete', path: '/doctors/:id', summary: 'Soft-delete doctor profile', tags: ['Staff'] });
+registerOpenApiRoute({ method: 'patch', path: '/doctors/:id', summary: 'Update doctor profile', tags: ['Staff'], requestSchema: updateDoctorSchema });

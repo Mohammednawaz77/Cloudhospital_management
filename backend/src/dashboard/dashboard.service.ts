@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { istDateKey, istDayBoundsInclusive } from '../common/utils/hospital-date';
 
 export interface DashboardKpi {
   key: string;
@@ -66,11 +67,8 @@ export class DashboardService {
     dateParam?: string,
   ): Promise<RoleDashboardPayload> {
     const targetDate = dateParam ? new Date(dateParam) : new Date();
-    const startOfDay = new Date(targetDate);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(targetDate);
-    endOfDay.setHours(23, 59, 59, 999);
-    const dateStr = startOfDay.toISOString().slice(0, 10);
+    const { start: startOfDay, end: endOfDay } = istDayBoundsInclusive(targetDate);
+    const dateStr = istDateKey(targetDate);
 
     const roleCode = this.resolvePrimaryRole(user.roles);
 

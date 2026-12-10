@@ -7,6 +7,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 @Controller('dashboard')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
@@ -22,3 +23,5 @@ export class DashboardController {
     return this.dashboardService.getRoleDashboard(user, date);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/dashboard/summary', summary: 'Role dashboard for a date (IST day)', tags: ['Dashboard'] });

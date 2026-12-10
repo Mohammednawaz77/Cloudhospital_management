@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const walkInSchema = z.object({
   patientId: z.string().uuid(),
@@ -138,3 +139,12 @@ export class OpdController {
     res.send(buffer);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/opd/queue', summary: 'Doctor OPD queue', tags: ['OPD'] });
+registerOpenApiRoute({ method: 'get', path: '/opd/reception-queue', summary: 'Reception OPD queue', tags: ['OPD'] });
+registerOpenApiRoute({ method: 'post', path: '/opd/encounters', summary: 'Create walk-in encounter', tags: ['OPD'], requestSchema: walkInSchema });
+registerOpenApiRoute({ method: 'post', path: '/opd/reception-visit', summary: 'Create reception visit (existing or new patient)', tags: ['OPD'], requestSchema: receptionVisitSchema });
+registerOpenApiRoute({ method: 'post', path: '/opd/encounters/:id/close', summary: 'Close encounter (BILLED/LEFT/MISTAKE)', tags: ['OPD'], requestSchema: closeEncounterSchema });
+registerOpenApiRoute({ method: 'get', path: '/opd/consultations', summary: 'List consultations', tags: ['OPD'] });
+registerOpenApiRoute({ method: 'post', path: '/opd/consultations', summary: 'Create consultation + prescription', tags: ['OPD'], requestSchema: consultationSchema });
+registerOpenApiRoute({ method: 'get', path: '/opd/prescriptions/:id/pdf', summary: 'Download prescription PDF (IDOR-guarded)', tags: ['OPD'] });

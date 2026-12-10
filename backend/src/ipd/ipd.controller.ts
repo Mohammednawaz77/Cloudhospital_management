@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const wardSchema = z.object({
   code: z.string().min(2).max(30),
@@ -204,3 +205,19 @@ export class IpdController {
     res.send(buffer);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/ipd/wards', summary: 'List wards', tags: ['IPD'] });
+registerOpenApiRoute({ method: 'post', path: '/ipd/wards', summary: 'Create ward', tags: ['IPD'], requestSchema: wardSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/beds', summary: 'Create bed', tags: ['IPD'], requestSchema: bedSchema });
+registerOpenApiRoute({ method: 'patch', path: '/ipd/beds/:id/status', summary: 'Update bed status', tags: ['IPD'], requestSchema: bedStatusSchema });
+registerOpenApiRoute({ method: 'get', path: '/ipd/admissions', summary: 'List admissions', tags: ['IPD'] });
+registerOpenApiRoute({ method: 'get', path: '/ipd/admissions/:id', summary: 'Admission details', tags: ['IPD'] });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions', summary: 'Admit patient to a bed', tags: ['IPD'], requestSchema: admitSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/notes', summary: 'Add clinical note (blocked after discharge)', tags: ['IPD'], requestSchema: noteSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/transfer', summary: 'Transfer bed', tags: ['IPD'], requestSchema: transferSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/vitals', summary: 'Record vitals', tags: ['IPD'], requestSchema: vitalsSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/nursing-notes', summary: 'Add nursing note', tags: ['IPD'], requestSchema: nursingNoteSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/mar', summary: 'Record medication administration', tags: ['IPD'], requestSchema: marSchema });
+registerOpenApiRoute({ method: 'post', path: '/ipd/admissions/:id/discharge', summary: 'Discharge patient (+invoice)', tags: ['IPD'], requestSchema: dischargeSchema });
+registerOpenApiRoute({ method: 'get', path: '/ipd/admissions/:id/admission.pdf', summary: 'Admission form PDF (IDOR-guarded)', tags: ['IPD'] });
+registerOpenApiRoute({ method: 'get', path: '/ipd/admissions/:id/discharge-summary.pdf', summary: 'Discharge summary PDF (IDOR-guarded)', tags: ['IPD'] });

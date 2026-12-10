@@ -21,6 +21,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createUserSchema = z.object({
   username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/),
@@ -123,3 +124,13 @@ export class UsersController {
     return this.usersService.getUserActivity(id);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/users', summary: 'List users', tags: ['Users'] });
+registerOpenApiRoute({ method: 'get', path: '/users/roles', summary: 'List roles', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users', summary: 'Create user', tags: ['Users'], requestSchema: createUserSchema });
+registerOpenApiRoute({ method: 'patch', path: '/users/:id/status', summary: 'Activate/deactivate user', tags: ['Users'], requestSchema: updateStatusSchema });
+registerOpenApiRoute({ method: 'delete', path: '/users/:id', summary: 'Soft-delete user', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token', tags: ['Users'] });
+registerOpenApiRoute({ method: 'get', path: '/users/:id/sessions', summary: 'List user sessions', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/revoke-sessions', summary: 'Revoke all user sessions', tags: ['Users'] });
+registerOpenApiRoute({ method: 'get', path: '/users/:id/activity', summary: 'User audit activity', tags: ['Users'] });

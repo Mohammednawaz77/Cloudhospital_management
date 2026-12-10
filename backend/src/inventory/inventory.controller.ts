@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const supplierSchema = z.object({
   code: z.string().min(2).max(30),
@@ -107,3 +108,12 @@ export class InventoryController {
     return this.inventoryService.adjustStock(body, actor.id, req.ip);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/inventory/suppliers', summary: 'List suppliers', tags: ['Inventory'] });
+registerOpenApiRoute({ method: 'post', path: '/inventory/suppliers', summary: 'Create supplier', tags: ['Inventory'], requestSchema: supplierSchema });
+registerOpenApiRoute({ method: 'get', path: '/inventory/batches', summary: 'List medicine batches', tags: ['Inventory'] });
+registerOpenApiRoute({ method: 'get', path: '/inventory/movements', summary: 'Stock movement ledger', tags: ['Inventory'] });
+registerOpenApiRoute({ method: 'get', path: '/inventory/adjustments', summary: 'List stock adjustments', tags: ['Inventory'] });
+registerOpenApiRoute({ method: 'get', path: '/inventory/purchases', summary: 'List purchase orders', tags: ['Inventory'] });
+registerOpenApiRoute({ method: 'post', path: '/inventory/purchases', summary: 'Receive purchase into stock', tags: ['Inventory'], requestSchema: purchaseSchema });
+registerOpenApiRoute({ method: 'post', path: '/inventory/adjustments', summary: 'Adjust batch quantity (reason required)', tags: ['Inventory'], requestSchema: adjustSchema });

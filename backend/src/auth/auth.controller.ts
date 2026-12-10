@@ -17,6 +17,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthService } from './auth.service';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 import { SessionAuthGuard } from '../common/guards/session-auth.guard';
 import {
   AuthenticatedUser,
@@ -298,3 +299,14 @@ export class AuthController {
     };
   }
 }
+
+registerOpenApiRoute({ method: 'post', path: '/auth/login', summary: 'Login (may return a TOTP challenge instead of a session)', tags: ['Auth'], requestSchema: loginSchema, public: true });
+registerOpenApiRoute({ method: 'post', path: '/auth/2fa/verify', summary: 'Complete TOTP login challenge', tags: ['Auth'], requestSchema: totpVerifySchema, public: true });
+registerOpenApiRoute({ method: 'post', path: '/auth/2fa/setup', summary: 'Start TOTP enrolment (SUPER_ADMIN/ACCOUNTANT)', tags: ['Auth'] });
+registerOpenApiRoute({ method: 'post', path: '/auth/2fa/enable', summary: 'Enable TOTP with a verification code', tags: ['Auth'], requestSchema: totpEnableSchema });
+registerOpenApiRoute({ method: 'post', path: '/auth/2fa/disable', summary: 'Disable TOTP (password + code required)', tags: ['Auth'], requestSchema: totpDisableSchema });
+registerOpenApiRoute({ method: 'get', path: '/auth/csrf', summary: 'Issue CSRF token cookie', tags: ['Auth'], public: true });
+registerOpenApiRoute({ method: 'post', path: '/auth/logout', summary: 'Logout and revoke session', tags: ['Auth'] });
+registerOpenApiRoute({ method: 'post', path: '/auth/change-password', summary: 'Change own password', tags: ['Auth'], requestSchema: changePasswordSchema });
+registerOpenApiRoute({ method: 'post', path: '/auth/reset-password', summary: 'Reset password with token', tags: ['Auth'], requestSchema: resetPasswordSchema, public: true });
+registerOpenApiRoute({ method: 'get', path: '/auth/me', summary: 'Current user and permissions', tags: ['Auth'] });

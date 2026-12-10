@@ -19,6 +19,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createApptSchema = z.object({
   patientId: z.string().uuid(),
@@ -113,3 +114,9 @@ export class AppointmentsController {
     );
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/appointments', summary: 'List appointments (doctor-scoped)', tags: ['Appointments'] });
+registerOpenApiRoute({ method: 'get', path: '/appointments/availability', summary: 'Doctor availability for a date', tags: ['Appointments'] });
+registerOpenApiRoute({ method: 'get', path: '/appointments/:id/receipt.pdf', summary: 'Download appointment receipt PDF (IDOR-guarded)', tags: ['Appointments'] });
+registerOpenApiRoute({ method: 'post', path: '/appointments', summary: 'Create appointment', tags: ['Appointments'], requestSchema: createApptSchema });
+registerOpenApiRoute({ method: 'patch', path: '/appointments/:id/status', summary: 'Update appointment status', tags: ['Appointments'], requestSchema: updateStatusSchema });

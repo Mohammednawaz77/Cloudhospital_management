@@ -8,6 +8,7 @@ import { RequirePermissions } from '../common/decorators/require-permissions.dec
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { IdempotencyInterceptor } from '../common/interceptors/idempotency.interceptor';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createMedSchema = z.object({
   code: z.string().min(2).max(30),
@@ -153,3 +154,14 @@ export class PharmacyController {
     return this.pharmacyService.updateMedicine(id, body, actor.id);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/medicines', summary: 'List medicines', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'post', path: '/pharmacy/medicines', summary: 'Create medicine', tags: ['Pharmacy'], requestSchema: createMedSchema });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/stock', summary: 'List non-expired stock batches', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'post', path: '/pharmacy/stock', summary: 'Add stock batch', tags: ['Pharmacy'], requestSchema: addStockSchema });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/prescriptions', summary: 'Active prescriptions to dispense', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/sales', summary: 'List sales', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'post', path: '/pharmacy/sales', summary: 'Create sale (FEFO, non-expired only; idempotent)', tags: ['Pharmacy'], requestSchema: createSaleSchema });
+registerOpenApiRoute({ method: 'post', path: '/pharmacy/sales/:id/return', summary: 'Return a sale', tags: ['Pharmacy'], requestSchema: returnSaleSchema });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/sales/:id/invoice.pdf', summary: 'Sale invoice PDF (IDOR-guarded)', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'patch', path: '/pharmacy/medicines/:id', summary: 'Update medicine', tags: ['Pharmacy'], requestSchema: updateMedSchema });

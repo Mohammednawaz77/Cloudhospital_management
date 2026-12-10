@@ -10,6 +10,7 @@ import {
   getDoctorIdForUser,
   isDoctorOnlyActor,
 } from '../common/utils/doctor-access';
+import { istDayBoundsInclusive } from '../common/utils/hospital-date';
 
 @Injectable()
 export class AppointmentsService {
@@ -38,10 +39,7 @@ export class AppointmentsService {
     }
 
     if (date) {
-      const start = new Date(date);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(date);
-      end.setHours(23, 59, 59, 999);
+      const { start, end } = istDayBoundsInclusive(date);
       where.scheduledAt = { gte: start, lte: end };
     }
     if (search && search.trim()) {
@@ -96,10 +94,7 @@ export class AppointmentsService {
     if (!doctor) throw new NotFoundException('Doctor not found');
 
     const target = dateParam ? new Date(dateParam) : new Date();
-    const start = new Date(target);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(target);
-    end.setHours(23, 59, 59, 999);
+    const { start, end } = istDayBoundsInclusive(target);
 
     const booked = await this.prisma.appointment.findMany({
       where: {

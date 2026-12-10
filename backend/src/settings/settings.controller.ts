@@ -10,6 +10,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const updateHospitalSchema = z.object({
   hospitalName: z.string().min(2).max(150),
@@ -52,3 +53,6 @@ export class SettingsController {
     return this.settingsService.updateHospitalSettings(body, actor.id, req.ip);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/settings/hospital', summary: 'Get hospital settings (authenticated)', tags: ['Settings'] });
+registerOpenApiRoute({ method: 'patch', path: '/settings/hospital', summary: 'Update hospital settings', tags: ['Settings'], requestSchema: updateHospitalSchema });

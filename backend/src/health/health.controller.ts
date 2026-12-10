@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PrismaService } from '../prisma/prisma.service';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 /**
  * Phase 2: liveness/readiness probes (OPS-5).
@@ -43,3 +44,6 @@ export class HealthController {
     }
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/health/live', summary: 'Liveness probe', tags: ['Health'], public: true });
+registerOpenApiRoute({ method: 'get', path: '/health/ready', summary: 'Readiness probe (DB SELECT 1)', tags: ['Health'], public: true });

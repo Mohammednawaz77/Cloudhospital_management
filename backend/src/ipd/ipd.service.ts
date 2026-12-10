@@ -177,6 +177,7 @@ export class IpdService {
   async addNote(admissionId: string, noteType: string, content: string, actorName: string) {
     const adm = await this.prisma.admission.findUnique({ where: { id: admissionId } });
     if (!adm) throw new NotFoundException('Admission not found');
+    if (adm.status !== 'ADMITTED') throw new BadRequestException('Patient already discharged');
 
     const existingNotes = Array.isArray(adm.clinicalNotes) ? (adm.clinicalNotes as Array<Record<string, unknown>>) : [];
     const updatedNotes = [

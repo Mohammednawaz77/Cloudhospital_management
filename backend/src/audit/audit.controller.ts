@@ -23,6 +23,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const breakGlassSchema = z.object({
   entityType: z.enum([
@@ -111,3 +112,7 @@ export class AuditController {
     });
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/audit-logs', summary: 'List audit logs (paginated)', tags: ['Audit'] });
+registerOpenApiRoute({ method: 'get', path: '/audit-logs/export.csv', summary: 'Export audit logs CSV (SUPER_ADMIN only)', tags: ['Audit'] });
+registerOpenApiRoute({ method: 'post', path: '/audit-logs/break-glass', summary: 'Grant 15-min break-glass access to one record (reason required)', tags: ['Audit'], requestSchema: breakGlassSchema });

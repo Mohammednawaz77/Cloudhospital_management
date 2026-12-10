@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PdfService } from '../common/pdf/pdf.service';
+import { istDayBoundsInclusive } from '../common/utils/hospital-date';
 
 @Injectable()
 export class ReportsService {
@@ -14,10 +15,10 @@ export class ReportsService {
     columns: string[];
     rows: string[][];
   }> {
-    const start = from ? new Date(from) : new Date(new Date().setDate(new Date().getDate() - 30));
-    start.setHours(0, 0, 0, 0);
-    const end = to ? new Date(to) : new Date();
-    end.setHours(23, 59, 59, 999);
+    const start = from
+      ? istDayBoundsInclusive(from).start
+      : istDayBoundsInclusive(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).start;
+    const end = to ? istDayBoundsInclusive(to).end : istDayBoundsInclusive(new Date()).end;
 
     switch (type) {
       case 'patient-registrations': {

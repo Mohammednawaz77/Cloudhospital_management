@@ -43,6 +43,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
       captureExceptionSafe(exception, { requestId });
     }
 
+    // Phase 4: additive machine-readable `code`. Existing fields
+    // (statusCode/message/timestamp/path + any exception payload such as
+    // Zod `errors`) are unchanged; an explicit `code` from the thrower wins.
+    if (typeof body.code !== 'string') {
+      body.code =
+        exception instanceof HttpException
+          ? ((HttpStatus as unknown as Record<number, string>)[status] ??
+            `HTTP_${status}`)
+          : 'INTERNAL_ERROR';
+    }
+
     response.status(status).json(body);
   }
 }

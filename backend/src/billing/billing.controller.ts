@@ -8,6 +8,7 @@ import { RequirePermissions } from '../common/decorators/require-permissions.dec
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { IdempotencyInterceptor } from '../common/interceptors/idempotency.interceptor';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createInvoiceSchema = z.object({
   patientId: z.string().uuid(),
@@ -158,3 +159,15 @@ export class BillingController {
     res.send(buffer);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/billing/payment-methods', summary: 'List payment methods', tags: ['Billing'] });
+registerOpenApiRoute({ method: 'get', path: '/billing/invoices', summary: 'List invoices', tags: ['Billing'] });
+registerOpenApiRoute({ method: 'post', path: '/billing/invoices', summary: 'Create invoice (idempotent)', tags: ['Billing'], requestSchema: createInvoiceSchema });
+registerOpenApiRoute({ method: 'post', path: '/billing/lab-orders/:id/invoice', summary: 'Create invoice from lab order (idempotent)', tags: ['Billing'] });
+registerOpenApiRoute({ method: 'post', path: '/billing/invoices/:id/void', summary: 'Void invoice', tags: ['Billing'], requestSchema: voidSchema });
+registerOpenApiRoute({ method: 'post', path: '/billing/payments', summary: 'Record payment (idempotent)', tags: ['Billing'], requestSchema: paymentSchema });
+registerOpenApiRoute({ method: 'post', path: '/billing/refunds', summary: 'Record refund (idempotent)', tags: ['Billing'], requestSchema: refundSchema });
+registerOpenApiRoute({ method: 'get', path: '/billing/expenses', summary: 'List expenses', tags: ['Billing'] });
+registerOpenApiRoute({ method: 'post', path: '/billing/expenses', summary: 'Create expense', tags: ['Billing'], requestSchema: expenseSchema });
+registerOpenApiRoute({ method: 'get', path: '/billing/invoices/:id/pdf', summary: 'Invoice PDF (IDOR-guarded)', tags: ['Billing'] });
+registerOpenApiRoute({ method: 'get', path: '/billing/payments/:id/receipt.pdf', summary: 'Payment receipt PDF (IDOR-guarded)', tags: ['Billing'] });

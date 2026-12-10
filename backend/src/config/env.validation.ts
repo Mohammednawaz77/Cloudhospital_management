@@ -52,6 +52,9 @@ const envSchema = z
     SLOW_QUERY_MS: z.coerce.number().int().min(0).default(500),
     SENTRY_DSN: z.preprocess(emptyToUndefined, z.string().url().optional()),
     SENTRY_ENVIRONMENT: z.preprocess(emptyToUndefined, z.string().optional()),
+    // Phase 4: OpenAPI document endpoint. Off unless explicitly 'true';
+    // even then SUPER_ADMIN session required. Keep off in production.
+    OPENAPI_ENABLED: z.enum(['true', 'false']).optional(),
   })
   .passthrough()
   .superRefine((env, ctx) => {

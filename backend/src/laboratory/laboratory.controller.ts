@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createCategorySchema = z.object({
   code: z.string().min(2).max(30),
@@ -341,3 +342,29 @@ export class LaboratoryController {
     res.send(buffer);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/laboratory/categories', summary: 'List lab categories', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/categories', summary: 'Create lab category', tags: ['Laboratory'], requestSchema: createCategorySchema });
+registerOpenApiRoute({ method: 'patch', path: '/laboratory/categories/:id', summary: 'Update lab category', tags: ['Laboratory'], requestSchema: updateCategorySchema });
+registerOpenApiRoute({ method: 'patch', path: '/laboratory/tests/:id', summary: 'Update lab test', tags: ['Laboratory'], requestSchema: updateTestSchema });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/tests', summary: 'List lab tests (catalog)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/tests', summary: 'Create lab test with parameters', tags: ['Laboratory'], requestSchema: createTestSchema });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/orders', summary: 'List lab orders (doctor-scoped, PHI-audited)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/orders/counts', summary: 'Lab order status counts', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/worklist', summary: 'Lab worklist', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/orders/:id', summary: 'Lab order detail (PHI-audited)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/summary', summary: 'Lab finance summary', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/patient-wise', summary: 'Lab finance by patient', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/patient-wise.csv', summary: 'Lab finance by patient (CSV)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/orders.csv', summary: 'Lab orders finance (CSV)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/test-wise.csv', summary: 'Lab finance by test (CSV)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/invoices.csv', summary: 'Lab invoices (CSV)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'patch', path: '/laboratory/orders/:id/cancel', summary: 'Cancel lab order', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/orders', summary: 'Create lab order', tags: ['Laboratory'], requestSchema: createOrderSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/samples', summary: 'Collect sample', tags: ['Laboratory'], requestSchema: collectSampleSchema });
+registerOpenApiRoute({ method: 'patch', path: '/laboratory/samples/:id/status', summary: 'Update sample status', tags: ['Laboratory'], requestSchema: sampleStatusSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/results', summary: 'Enter result for an order item (new version)', tags: ['Laboratory'], requestSchema: enterResultSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/results/:id/verify', summary: 'Verify/reject a result', tags: ['Laboratory'], requestSchema: verifySchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/results', summary: 'Enter results for all order items', tags: ['Laboratory'], requestSchema: enterOrderResultsSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/verify', summary: 'Verify/reject whole order', tags: ['Laboratory'], requestSchema: verifySchema });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/orders/:id/report.pdf', summary: 'Lab report PDF (IDOR-guarded)', tags: ['Laboratory'] });

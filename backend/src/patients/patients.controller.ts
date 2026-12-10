@@ -18,6 +18,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { registerOpenApiRoute } from '../openapi/openapi.registry';
 
 const createPatientSchema = z.object({
   firstName: z.string().min(1).max(80),
@@ -86,3 +87,8 @@ export class PatientsController {
     return this.patientsService.update(id, body, actor.id, req.ip);
   }
 }
+
+registerOpenApiRoute({ method: 'get', path: '/patients', summary: 'List patients (doctor-scoped)', tags: ['Patients'] });
+registerOpenApiRoute({ method: 'get', path: '/patients/:id', summary: 'Get patient by id (PHI-audited)', tags: ['Patients'] });
+registerOpenApiRoute({ method: 'post', path: '/patients', summary: 'Register patient', tags: ['Patients'], requestSchema: createPatientSchema });
+registerOpenApiRoute({ method: 'patch', path: '/patients/:id', summary: 'Update patient', tags: ['Patients'], requestSchema: updatePatientSchema });
