@@ -142,8 +142,8 @@ export class BillingController {
 
   @Get('invoices/:id/pdf')
   @RequirePermissions('billing:read')
-  async downloadInvoicePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.billingService.getInvoicePdf(id);
+  async downloadInvoicePdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthenticatedUser, @Res() res: Response) {
+    const { buffer, filename } = await this.billingService.getInvoicePdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
@@ -151,8 +151,8 @@ export class BillingController {
 
   @Get('payments/:id/receipt.pdf')
   @RequirePermissions('billing:read')
-  async downloadReceiptPdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.billingService.getReceiptPdf(id);
+  async downloadReceiptPdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthenticatedUser, @Res() res: Response) {
+    const { buffer, filename } = await this.billingService.getReceiptPdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

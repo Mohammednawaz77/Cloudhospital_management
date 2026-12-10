@@ -8,6 +8,7 @@ import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { assertPasswordPolicy } from '../auth/password-policy';
 
 @Injectable()
 export class UsersService {
@@ -96,6 +97,8 @@ export class UsersService {
     if (!role) {
       throw new BadRequestException(`Unknown role "${input.roleCode}"`);
     }
+
+    assertPasswordPolicy(input.password, username);
 
     const passwordHash = await argon2.hash(input.password, {
       type: argon2.argon2id,

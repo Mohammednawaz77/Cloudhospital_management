@@ -5,6 +5,10 @@ import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode, isUniqueViolation } from '../common/utils/code-generator';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  assertDoctorRecordAccess,
+  getDoctorIdForUser,
+} from '../common/utils/doctor-access';
 
 function toPaise(val: number | string | { toString(): string }): number {
   return Math.round(Number(val.toString()) * 100);
@@ -335,17 +339,51 @@ export class BillingService {
     return exp;
   }
 
-  async getInvoicePdf(id: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getInvoicePdf(id: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
     const inv = await this.prisma.invoice.findUnique({
       where: { id },
-      include: { patient: true, items: true },
+      include: {
+        patient: true,
+        items: true,
+        encounter: {
+          include: {
+            consultations: { select: { doctorId: true } },
+            appointment: { select: { doctorId: true } },
+          },
+        },
+      },
     });
     if (!inv) throw new NotFoundException('Invoice not found');
+
+    let usedBreakGlass = false;
+    if (actor) {
+      const ownDocId = await getDoctorIdForUser(this.prisma, actor.id);
+      const owns =
+        !!ownDocId &&
+        (!!inv.encounter?.consultations.some((c) => c.doctorId === ownDocId) ||
+          inv.encounter?.appointment?.doctorId === ownDocId);
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        owns,
+        'invoice',
+        inv.id,
+      );
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PDF_INVOICE_VIEW',
+        entityType: 'invoice',
+        entityId: inv.id,
+        metadata: { breakGlass: usedBreakGlass },
+      });
+    }
+
     const buffer = await this.pdf.generateInvoicePdf(inv);
     return { buffer, filename: `${inv.invoiceNumber}.pdf` };
   }
 
-  async getReceiptPdf(paymentId: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getReceiptPdf(paymentId: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
     const pay = await this.prisma.payment.findUnique({
       where: { id: paymentId },
       include: {
@@ -356,10 +394,46 @@ export class BillingService {
             doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
           },
         },
-        invoice: { include: { patient: true } },
+        invoice: {
+          include: {
+            patient: true,
+            encounter: {
+              include: {
+                consultations: { select: { doctorId: true } },
+                appointment: { select: { doctorId: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!pay) throw new NotFoundException('Payment not found');
+
+    let usedBreakGlass = false;
+    if (actor) {
+      const ownDocId = await getDoctorIdForUser(this.prisma, actor.id);
+      const owns =
+        !!ownDocId &&
+        (!!pay.invoice.encounter?.consultations.some((c) => c.doctorId === ownDocId) ||
+          pay.invoice.encounter?.appointment?.doctorId === ownDocId ||
+          pay.appointment?.doctorId === ownDocId);
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        owns,
+        'invoice',
+        pay.invoice.id,
+      );
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PDF_PAYMENT_RECEIPT_VIEW',
+        entityType: 'invoice',
+        entityId: pay.invoice.id,
+        metadata: { breakGlass: usedBreakGlass },
+      });
+    }
+
     const buffer = await this.pdf.generateReceiptPdf(pay);
     return { buffer, filename: `${pay.receiptNumber}.pdf` };
   }

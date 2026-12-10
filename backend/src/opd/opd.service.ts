@@ -16,6 +16,7 @@ import { generateCode } from '../common/utils/code-generator';
 import { formatDoctorName } from '../common/utils/doctor-name';
 import { nextPatientCode } from '../common/utils/patient-code';
 import { istDayBounds } from '../common/utils/hospital-date';
+import { assertDoctorRecordAccess } from '../common/utils/doctor-access';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -564,12 +565,26 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
     });
     if (!rx) throw new NotFoundException('Prescription not found');
 
+    let usedBreakGlass = false;
     if (this.isDoctorOnly(actor)) {
       const ownDocId = await this.getDoctorIdForUser(actor.id);
-      if (!ownDocId || rx.consultation.doctorId !== ownDocId) {
-        throw new ForbiddenException('You are not authorized to access this prescription');
-      }
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        !!ownDocId && rx.consultation.doctorId === ownDocId,
+        'prescription',
+        prescriptionId,
+      );
     }
+
+    await this.audit.log({
+      userId: actor.id,
+      action: 'PHI_PRESCRIPTION_PDF',
+      entityType: 'prescription',
+      entityId: prescriptionId,
+      metadata: { breakGlass: usedBreakGlass },
+    });
 
     const buffer = await this.pdf.generatePrescriptionPdf(rx);
     return { buffer, filename: `RX-${rx.id.slice(0, 8).toUpperCase()}.pdf` };

@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode, nextCode } from '../common/utils/code-generator';
 import { istDayBounds } from '../common/utils/hospital-date';
+import { assertDoctorRecordAccess } from '../common/utils/doctor-access';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -202,15 +203,31 @@ export class LaboratoryService {
       },
     });
     if (!order) throw new NotFoundException('Lab order not found');
+    let usedBreakGlass = false;
     if (
       actor &&
       actor.roles.includes('DOCTOR') &&
       !actor.roles.includes('SUPER_ADMIN') &&
       !actor.roles.includes('LAB_ADMIN') &&
-      !actor.roles.includes('LAB_TECHNICIAN') &&
-      order.orderedById !== actor.id
+      !actor.roles.includes('LAB_TECHNICIAN')
     ) {
-      throw new ForbiddenException('You are not authorized to view this lab order');
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        order.orderedById === actor.id,
+        'lab_order',
+        id,
+      );
+    }
+    if (actor) {
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PHI_LAB_ORDER_VIEW',
+        entityType: 'lab_order',
+        entityId: id,
+        metadata: { breakGlass: usedBreakGlass },
+      });
     }
     return order;
   }
@@ -880,14 +897,29 @@ export class LaboratoryService {
       actor.roles.includes('DOCTOR') &&
       !actor.roles.includes('SUPER_ADMIN') &&
       !actor.roles.includes('LAB_ADMIN');
+    let usedBreakGlass = false;
     if (isDoctorOnly) {
-      if (order.orderedById !== actor.id) {
-        throw new ForbiddenException('You are not authorized to access this lab report');
-      }
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        order.orderedById === actor!.id,
+        'lab_order',
+        orderId,
+      );
       const hasVerified = order.items.some((i) => i.status === 'VERIFIED');
-      if (!hasVerified) {
+      if (!hasVerified && !usedBreakGlass) {
         throw new BadRequestException('Lab report is not yet verified');
       }
+    }
+    if (actor) {
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PHI_LAB_REPORT_PDF',
+        entityType: 'lab_order',
+        entityId: orderId,
+        metadata: { breakGlass: usedBreakGlass },
+      });
     }
 
     const buffer = await this.pdf.generateLabReportPdf(order);

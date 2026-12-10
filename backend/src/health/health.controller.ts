@@ -9,7 +9,8 @@ import { PrismaService } from '../prisma/prisma.service';
 /**
  * Phase 2: liveness/readiness probes (OPS-5).
  *  - GET /api/v1/health/live  — process up; no dependencies checked.
- *  - GET /api/v1/health/ready — DB reachable (SELECT 1, 2s budget).
+ *  - GET /api/v1/health/ready — DB reachable (SELECT 1, 5s budget; Neon
+ *    pooler cold starts can exceed 2s, which flapped probes in testing).
  * Both are unauthenticated by design (load-balancer/Docker/Rrender probes)
  * and throttle-exempt. Docker HEALTHCHECK + render.yaml point at /ready.
  */
@@ -33,7 +34,7 @@ export class HealthController {
       await Promise.race([
         this.prisma.$queryRaw`SELECT 1`,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('db readiness timeout')), 2000),
+          setTimeout(() => reject(new Error('db readiness timeout')), 5000),
         ),
       ]);
       return { status: 'ok', db: 'up' };

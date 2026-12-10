@@ -4,6 +4,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode, nextCode } from '../common/utils/code-generator';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  assertDoctorRecordAccess,
+  getDoctorIdForUser,
+} from '../common/utils/doctor-access';
 
 @Injectable()
 export class PharmacyService {
@@ -539,15 +544,40 @@ export class PharmacyService {
     return ret;
   }
 
-  async getSaleInvoicePdf(saleId: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getSaleInvoicePdf(saleId: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
     const sale = await this.prisma.pharmacySale.findUnique({
       where: { id: saleId },
       include: {
         patient: true,
         items: { include: { medicine: true } },
+        prescription: {
+          include: { consultation: { select: { doctorId: true } } },
+        },
       },
     });
     if (!sale) throw new NotFoundException('Pharmacy sale not found');
+
+    let usedBreakGlass = false;
+    if (actor) {
+      const ownDocId = await getDoctorIdForUser(this.prisma, actor.id);
+      const owns =
+        !!ownDocId && sale.prescription?.consultation?.doctorId === ownDocId;
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        owns,
+        'pharmacy_sale',
+        sale.id,
+      );
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PDF_SALE_INVOICE_VIEW',
+        entityType: 'pharmacy_sale',
+        entityId: sale.id,
+        metadata: { breakGlass: usedBreakGlass },
+      });
+    }
 
     const buffer = await this.pdf.generateInvoicePdf({
       invoiceNumber: sale.saleNumber,

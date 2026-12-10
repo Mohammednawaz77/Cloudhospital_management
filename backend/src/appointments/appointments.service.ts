@@ -5,6 +5,11 @@ import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  assertDoctorRecordAccess,
+  getDoctorIdForUser,
+  isDoctorOnlyActor,
+} from '../common/utils/doctor-access';
 
 @Injectable()
 export class AppointmentsService {
@@ -286,7 +291,34 @@ export class AppointmentsService {
     return result;
   }
 
-  async getAppointmentReceiptPdf(appointmentId: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getAppointmentReceiptPdf(appointmentId: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
+    let usedBreakGlass = false;
+    if (actor && isDoctorOnlyActor(actor)) {
+      const apptMeta = await this.prisma.appointment.findUnique({
+        where: { id: appointmentId },
+        select: { doctorId: true },
+      });
+      if (!apptMeta) throw new NotFoundException('Appointment not found');
+      const ownDocId = await getDoctorIdForUser(this.prisma, actor.id);
+      usedBreakGlass = await assertDoctorRecordAccess(
+        this.prisma,
+        this.audit,
+        actor,
+        !!ownDocId && apptMeta.doctorId === ownDocId,
+        'appointment',
+        appointmentId,
+      );
+    }
+    if (actor) {
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PDF_APPOINTMENT_RECEIPT_VIEW',
+        entityType: 'appointment',
+        entityId: appointmentId,
+        metadata: { breakGlass: usedBreakGlass },
+      });
+    }
+
     const payment = await this.prisma.payment.findFirst({
       where: { appointmentId },
       orderBy: { paidAt: 'desc' },

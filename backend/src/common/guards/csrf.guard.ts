@@ -12,6 +12,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const EXEMPT_PATHS = new Set([
   '/api/v1/auth/login',
   '/api/v1/auth/reset-password',
+  '/api/v1/auth/2fa/verify',
 ]);
 
 @Injectable()

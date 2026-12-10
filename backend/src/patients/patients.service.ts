@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { nextCode } from '../common/utils/code-generator';
+import { assertDoctorRecordAccess } from '../common/utils/doctor-access';
 
 @Injectable()
 export class PatientsService {
@@ -85,6 +86,7 @@ export class PatientsService {
   }
 
   async getById(id: string, actor?: AuthenticatedUser) {
+    let usedBreakGlass = false;
     if (this.isDoctorOnly(actor) && actor) {
       const doctorId = await this.getDoctorIdForUser(actor.id);
       if (!doctorId) {
@@ -103,7 +105,16 @@ export class PatientsService {
         select: { id: true },
       });
       if (!assigned) {
-        throw new ForbiddenException('You are not authorized to access this patient record');
+        // Phase 3: break-glass grant (mandatory reason, 15-min window)
+        // may authorize this read; helper throws Forbidden otherwise.
+        usedBreakGlass = await assertDoctorRecordAccess(
+          this.prisma,
+          this.audit,
+          actor,
+          false,
+          'patient',
+          id,
+        );
       }
     }
 
@@ -186,6 +197,17 @@ export class PatientsService {
       },
     });
     if (!patient) throw new NotFoundException('Patient not found');
+
+    // Phase 3: PHI read auditing (DPDP accountability).
+    if (actor) {
+      await this.audit.log({
+        userId: actor.id,
+        action: 'PHI_PATIENT_VIEW',
+        entityType: 'patient',
+        entityId: id,
+        metadata: { breakGlass: usedBreakGlass },
+      });
+    }
 
     if (!canSeeClinical) {
       return { ...patient, allergies: null, medicalHistory: null };

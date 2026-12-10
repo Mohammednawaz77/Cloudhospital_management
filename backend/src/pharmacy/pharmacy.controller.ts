@@ -136,8 +136,8 @@ export class PharmacyController {
 
   @Get('sales/:id/invoice.pdf')
   @RequirePermissions('pharmacy:read')
-  async downloadInvoice(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.pharmacyService.getSaleInvoicePdf(id);
+  async downloadInvoice(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthenticatedUser, @Res() res: Response) {
+    const { buffer, filename } = await this.pharmacyService.getSaleInvoicePdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

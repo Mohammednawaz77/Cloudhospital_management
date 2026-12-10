@@ -188,8 +188,8 @@ export class IpdController {
 
   @Get('admissions/:id/admission.pdf')
   @RequirePermissions('ipd:read')
-  async downloadAdmissionPdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.ipdService.getAdmissionPdf(id);
+  async downloadAdmissionPdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthenticatedUser, @Res() res: Response) {
+    const { buffer, filename } = await this.ipdService.getAdmissionPdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
@@ -197,8 +197,8 @@ export class IpdController {
 
   @Get('admissions/:id/discharge-summary.pdf')
   @RequirePermissions('ipd:read')
-  async downloadDischargePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.ipdService.getDischargeSummaryPdf(id);
+  async downloadDischargePdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthenticatedUser, @Res() res: Response) {
+    const { buffer, filename } = await this.ipdService.getDischargeSummaryPdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

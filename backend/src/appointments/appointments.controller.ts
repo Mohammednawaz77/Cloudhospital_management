@@ -77,9 +77,10 @@ export class AppointmentsController {
   @RequirePermissions('appointments:read')
   async downloadReceiptPdf(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
     @Res() res: Response,
   ) {
-    const { buffer, filename } = await this.appointmentsService.getAppointmentReceiptPdf(id);
+    const { buffer, filename } = await this.appointmentsService.getAppointmentReceiptPdf(id, actor);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

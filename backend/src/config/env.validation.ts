@@ -41,6 +41,8 @@ const envSchema = z
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     SESSION_SECRET: z.string().optional(),
     SESSION_COOKIE_NAME: z.string().default('ch_sid'),
+    SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).default(30),
+    SESSION_ROTATION_AFTER_MINUTES: z.coerce.number().int().min(1).default(360),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
     BACKUP_PASSPHRASE: z.string().optional(),
     SEED_DEV_PASSWORD: z.string().optional(),

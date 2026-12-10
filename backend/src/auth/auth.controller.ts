@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -38,7 +39,30 @@ const resetPasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+const totpVerifySchema = z.object({
+  challenge: z.string().min(10).max(2048),
+  code: z.string().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+  rememberMe: z.boolean().optional(),
+});
+
+const totpEnableSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+});
+
+const totpDisableSchema = z.object({
+  password: z.string().min(4).max(128),
+  code: z.string().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+});
+
 type LoginDto = z.infer<typeof loginSchema>;
+
+function assertTotpRole(user: AuthenticatedUser): void {
+  if (!user.roles.includes('SUPER_ADMIN') && !user.roles.includes('ACCOUNTANT')) {
+    throw new ForbiddenException(
+      'Two-factor authentication is available for SUPER_ADMIN and ACCOUNTANT accounts',
+    );
+  }
+}
 
 @Controller('auth')
 export class AuthController {
@@ -63,6 +87,79 @@ export class AuthController {
       body.rememberMe ?? false,
     );
 
+    // Phase 3: enrolled users get a challenge instead of a session yet.
+    if (result.requiresTotp === true) {
+      return {
+        requiresTotp: true,
+        totpChallenge: result.totpChallenge,
+        user: result.user,
+      };
+    }
+
+    this.setAuthCookies(res, result.rawToken, result.csrfToken, result.expiresAt, body.rememberMe ?? false);
+
+    return { user: result.user, csrfToken: result.csrfToken };
+  }
+
+  @Post('2fa/verify')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async verifyTotp(
+    @Body(new ZodValidationPipe(totpVerifySchema))
+    body: z.infer<typeof totpVerifySchema>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.verifyTotpLogin(
+      body.challenge,
+      body.code,
+      req.ip,
+      req.headers['user-agent'],
+      body.rememberMe ?? false,
+    );
+    this.setAuthCookies(res, result.rawToken, result.csrfToken, result.expiresAt, body.rememberMe ?? false);
+    return { user: result.user, csrfToken: result.csrfToken };
+  }
+
+  @Post('2fa/setup')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  async setupTotp(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    assertTotpRole(user);
+    return this.authService.setupTotp(user.id, req.ip);
+  }
+
+  @Post('2fa/enable')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  async enableTotp(
+    @Body(new ZodValidationPipe(totpEnableSchema)) body: z.infer<typeof totpEnableSchema>,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    assertTotpRole(user);
+    return this.authService.enableTotp(user.id, body.code, req.ip);
+  }
+
+  @Post('2fa/disable')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  async disableTotp(
+    @Body(new ZodValidationPipe(totpDisableSchema)) body: z.infer<typeof totpDisableSchema>,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    assertTotpRole(user);
+    return this.authService.disableTotp(user.id, body.password, body.code, req.ip);
+  }
+
+  private setAuthCookies(
+    res: Response,
+    rawToken: string,
+    csrfToken: string,
+    expiresAt: Date,
+    rememberMe: boolean,
+  ): void {
     const cookieName = this.config.get<string>('SESSION_COOKIE_NAME', 'ch_sid');
     const cookieSecure =
       this.config.get<string>('COOKIE_SECURE', 'false') === 'true';
@@ -77,26 +174,24 @@ export class AuthController {
       path: '/',
     } as const;
 
-    if (body.rememberMe) {
-      res.cookie(cookieName, result.rawToken, { ...baseCookie, expires: result.expiresAt });
-      res.cookie('ch_csrf', result.csrfToken, {
+    if (rememberMe) {
+      res.cookie(cookieName, rawToken, { ...baseCookie, expires: expiresAt });
+      res.cookie('ch_csrf', csrfToken, {
         httpOnly: false,
         secure: cookieSecure,
         sameSite,
-        expires: result.expiresAt,
+        expires: expiresAt,
         path: '/',
       });
     } else {
-      res.cookie(cookieName, result.rawToken, baseCookie);
-      res.cookie('ch_csrf', result.csrfToken, {
+      res.cookie(cookieName, rawToken, baseCookie);
+      res.cookie('ch_csrf', csrfToken, {
         httpOnly: false,
         secure: cookieSecure,
         sameSite,
         path: '/',
       });
     }
-
-    return { user: result.user, csrfToken: result.csrfToken };
   }
 
   @Get('csrf')
@@ -198,6 +293,7 @@ export class AuthController {
         roles: user.roles,
         permissions: user.permissions,
         mustChangePassword: user.mustChangePassword,
+        totpEnabled: user.totpEnabled ?? false,
       },
     };
   }

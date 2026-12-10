@@ -5,6 +5,10 @@ import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode } from '../common/utils/code-generator';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  assertDoctorRecordAccess,
+  getDoctorIdForUser,
+} from '../common/utils/doctor-access';
 
 @Injectable()
 export class IpdService {
@@ -377,7 +381,31 @@ export class IpdService {
     return updated;
   }
 
-  async getAdmissionPdf(admissionId: string): Promise<{ buffer: Buffer; filename: string }> {
+  private async assertAdmissionAccess(
+    adm: { id: string; attendingDocId: string },
+    actor?: AuthenticatedUser,
+    action = 'PDF_ADMISSION_VIEW',
+  ): Promise<void> {
+    if (!actor) return;
+    const ownDocId = await getDoctorIdForUser(this.prisma, actor.id);
+    const usedBreakGlass = await assertDoctorRecordAccess(
+      this.prisma,
+      this.audit,
+      actor,
+      !!ownDocId && adm.attendingDocId === ownDocId,
+      'admission',
+      adm.id,
+    );
+    await this.audit.log({
+      userId: actor.id,
+      action,
+      entityType: 'admission',
+      entityId: adm.id,
+      metadata: { breakGlass: usedBreakGlass },
+    });
+  }
+
+  async getAdmissionPdf(admissionId: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
     const adm = await this.prisma.admission.findUnique({
       where: { id: admissionId },
       include: {
@@ -391,11 +419,12 @@ export class IpdService {
       },
     });
     if (!adm) throw new NotFoundException('Admission not found');
+    await this.assertAdmissionAccess(adm, actor, 'PDF_ADMISSION_VIEW');
     const buffer = await this.pdf.generateAdmissionPdf(adm);
     return { buffer, filename: `${adm.admissionNumber}_admission.pdf` };
   }
 
-  async getDischargeSummaryPdf(admissionId: string): Promise<{ buffer: Buffer; filename: string }> {
+  async getDischargeSummaryPdf(admissionId: string, actor?: AuthenticatedUser): Promise<{ buffer: Buffer; filename: string }> {
     const adm = await this.prisma.admission.findUnique({
       where: { id: admissionId },
       include: {
@@ -404,6 +433,7 @@ export class IpdService {
       },
     });
     if (!adm) throw new NotFoundException('Admission not found');
+    await this.assertAdmissionAccess(adm, actor, 'PDF_DISCHARGE_SUMMARY_VIEW');
     const buffer = await this.pdf.generateDischargeSummaryPdf(adm);
     return { buffer, filename: `${adm.admissionNumber}_discharge_summary.pdf` };
   }
