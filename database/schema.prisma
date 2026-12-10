@@ -21,6 +21,8 @@ model User {
   phone        String?   @db.VarChar(30)
   isActive            Boolean   @default(true) @map("is_active")
   mustChangePassword  Boolean   @default(false) @map("must_change_password")
+  totpEnabled         Boolean   @default(false) @map("totp_enabled")
+  totpSecret          String?   @map("totp_secret") @db.Text
   failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
   lockedUntil         DateTime? @map("locked_until") @db.Timestamptz(6)
   lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz(6)
@@ -99,6 +101,8 @@ model Session {
   ipAddress String?   @map("ip_address") @db.VarChar(64)
   userAgent String?   @map("user_agent") @db.VarChar(512)
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime? @map("absolute_expires_at") @db.Timestamptz(6)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -1026,6 +1030,8 @@ model AuditLog {
   entityType String   @map("entity_type") @db.VarChar(60)
   entityId   String?  @map("entity_id") @db.VarChar(64)
   metadata   Json?
+  prevHash   String?  @map("prev_hash") @db.VarChar(64)
+  entryHash  String?  @map("entry_hash") @db.VarChar(64)
   ipAddress  String?  @map("ip_address") @db.VarChar(64)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 

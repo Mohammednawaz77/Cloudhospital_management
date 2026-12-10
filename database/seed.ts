@@ -254,6 +254,8 @@ async function main() {
         email: u.email,
         passwordHash,
         isActive: true,
+        // Phase 3: seeded dev credentials must be rotated on first login.
+        mustChangePassword: true,
       },
     });
 
