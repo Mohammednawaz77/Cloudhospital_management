@@ -11,6 +11,13 @@ describe('Phase 3: PatientsService', () => {
 
   it('detects potential duplicate patients unless confirmDuplicate is true', async () => {
     const prisma = {
+      // nextCode() numbering via codeCounter (service-side).
+      codeCounter: {
+        upsert: jest.fn().mockImplementation(async (args: any) => ({
+          prefix: args.where.prefix,
+          value: 2,
+        })),
+      },
       patient: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'p-1',

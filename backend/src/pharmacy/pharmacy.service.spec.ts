@@ -20,13 +20,17 @@ describe('Phase 7: PharmacyService', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       medicine: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'm-1', brandName: 'Dolo 500', taxPercent: 5 }),
+        // Catalog unit price is required for base-unit sales (pack pricing era).
+        findUnique: jest.fn().mockResolvedValue({ id: 'm-1', brandName: 'Dolo 500', taxPercent: 5, unitPrice: 2.5 }),
       },
       medicineBatch: {
         findMany: jest.fn().mockResolvedValue([
           { id: 'b-1', quantityOnHand: 20, sellingPrice: 2.5 },
         ]),
         update: jest.fn().mockResolvedValue({ id: 'b-1', quantityOnHand: 10 }),
+      },
+      codeCounter: {
+        upsert: jest.fn().mockImplementation(async (args: any) => ({ prefix: args.where.prefix, value: 1 })),
       },
       pharmacySale: {
         create: jest.fn().mockResolvedValue({
@@ -56,7 +60,7 @@ describe('Phase 7: PharmacyService', () => {
   it('prevents negative stock when requested quantity exceeds available batches', async () => {
     const prisma: any = {
       medicine: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'm-1', brandName: 'Dolo 500', taxPercent: 5 }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'm-1', brandName: 'Dolo 500', taxPercent: 5, unitPrice: 2.5 }),
       },
       medicineBatch: {
         findMany: jest.fn().mockResolvedValue([{ id: 'b-1', quantityOnHand: 3, sellingPrice: 2.5 }]),

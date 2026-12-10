@@ -36,20 +36,29 @@ describe('Phase 6: LaboratoryService', () => {
     jest.clearAllMocks();
   });
 
-  it('blocks a user from verifying results they entered themselves (403)', async () => {
+  it('blocks a technician from verifying results they entered themselves (403)', async () => {
     const prisma = {
       labResult: {
         findUnique: jest.fn().mockResolvedValue({
           id: 'res-1',
           enteredById: 'u-labadmin',
+          labOrderItemId: 'item-1',
           labOrderItem: { labOrderId: 'ord-1' },
         }),
       },
     } as any;
 
+    // Service exempts SUPER_ADMIN/LAB_ADMIN from the self-verify block;
+    // a LAB_TECHNICIAN who entered the result must still be blocked.
+    const techActor: AuthenticatedUser = {
+      ...labAdmin,
+      id: 'u-labadmin',
+      roles: ['LAB_TECHNICIAN'],
+    };
+
     const service = new LaboratoryService(prisma, mockAudit, mockPdf);
     await expect(
-      service.verifyResult('res-1', 'APPROVED', 'ok', labAdmin),
+      service.verifyResult('res-1', 'APPROVED', 'ok', techActor),
     ).rejects.toThrow(ForbiddenException);
   });
 

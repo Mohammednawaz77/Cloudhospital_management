@@ -142,6 +142,8 @@ describe('Phase 5: OpdService & Prescription PDF', () => {
       },
       patient: {
         findFirst: jest.fn().mockResolvedValue(null),
+        // nextPatientCode() scans existing PAT- codes inside the tx.
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({
           id: 'p-1',
           patientCode: 'PAT-2026-100',
