@@ -1,6 +1,6 @@
 jest.mock('pdfkit', () => jest.fn());
 
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { IpdService } from './ipd.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
@@ -90,5 +90,34 @@ describe('Phase 8: IpdService', () => {
       expect.objectContaining({ where: { id: 'bed-1' }, data: { status: 'AVAILABLE' } }),
     );
     expect(prisma.invoice.create).toHaveBeenCalled();
+  });
+
+  it('blocks clinical notes on discharged admissions (Phase 4)', async () => {
+    const prisma: any = {
+      admission: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'adm-1',
+          status: 'DISCHARGED',
+          clinicalNotes: [],
+        }),
+        update: jest.fn(),
+      },
+    };
+    const service = new IpdService(prisma, mockAudit, mockPdf);
+    await expect(
+      service.addNote('adm-1', 'PROGRESS', 'late note', 'Dr. Ananya Rao'),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.admission.update).not.toHaveBeenCalled();
+
+    prisma.admission.findUnique.mockResolvedValue({
+      id: 'adm-1',
+      status: 'ADMITTED',
+      clinicalNotes: [],
+    });
+    prisma.admission.update.mockResolvedValue({ id: 'adm-1' });
+    await expect(
+      service.addNote('adm-1', 'PROGRESS', 'ok note', 'Dr. Ananya Rao'),
+    ).resolves.toBeDefined();
+    expect(prisma.admission.update).toHaveBeenCalled();
   });
 });
