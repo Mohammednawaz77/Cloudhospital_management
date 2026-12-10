@@ -55,6 +55,8 @@ describe('Phase 3: PatientsService', () => {
     const prisma = {
       doctor: { findFirst: jest.fn().mockResolvedValue({ id: 'doc-1' }) },
       patient: { findFirst: jest.fn().mockResolvedValue(null) },
+      // Phase 3: break-glass grant lookup on the doctor-scope check.
+      auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
     } as any;
 
     const service = new PatientsService(prisma, mockAudit);
