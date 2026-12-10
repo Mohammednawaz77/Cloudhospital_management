@@ -42,7 +42,9 @@ services:
       retries: 12
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ..
+      dockerfile: deployment/nginx/Dockerfile
     restart: unless-stopped
     depends_on:
       - app
@@ -50,7 +52,6 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
 
   backup:

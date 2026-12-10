@@ -116,7 +116,39 @@ rotate/store off-box before production.
 
 ## 8. Health checks
 
-- Container: `HEALTHCHECK` hits `GET /api/v1/auth/csrf`.
-- Manual: `curl -fsS https://<domain>/api/v1/auth/csrf`.
-- DB reachable: app logs on boot (`PrismaService` connect); Neon dashboard
-  for pooler saturation.
+- Container: `HEALTHCHECK` hits `GET /api/v1/health/ready` (DB `SELECT 1`,
+  2s budget; 503 when unreachable). Render `healthCheckPath` likewise.
+- Liveness only (no deps): `GET /api/v1/health/live`.
+- Manual: `curl -fsS https://<domain>/api/v1/health/ready`.
+- Neon dashboard for pooler saturation.
+
+## 9. Observability (Phase 2)
+
+- **Logs:** pino JSON lines on stdout (`app=cloudhospital-api`). Access log
+  per request: `requestId`, method, path (query stripped), status,
+  `durationMs`. No bodies/headers are logged; pino redacts credential
+  fields. `LOG_LEVEL` env (default `info`).
+- **Request IDs:** inbound `x-request-id` honored when well-formed, else
+  minted; echoed on every response. Quote it in incident reports.
+- **Slow queries:** Prisma `query` events > `SLOW_QUERY_MS` (default 500,
+  `0` disables) log `slow query Nms: <SQL with $n placeholders>` — parameter
+  values are never logged. Pool tuning: keep the PgBouncer pooler URL for
+  the app and add `&connection_limit=10&pool_timeout=20` when saturating
+  (verify against Neon limits first).
+- **Errors:** unhandled exceptions go to Sentry IF `SENTRY_DSN` is set —
+  scrubbed (no request data/headers/cookies, user id only, no
+  breadcrumbs/extra). Unset DSN = no-op.
+- **Env guardrails:** boot validates env (Zod). Production refuses weak/
+  placeholder `SESSION_SECRET` (<32 chars or placeholder-shaped) and any
+  `SEED_DEV_PASSWORD`. Dev boots unchanged.
+- **OPD auto-close:** transaction-scoped advisory lock
+  (`pg_try_advisory_xact_lock`) — at most one instance sweeps; safe behind
+  PgBouncer. Behavior unchanged.
+- **Phase 2 migration note (2026-12-10):** `20261209_phase2_indexes`
+  (7 additive indexes) applied after fresh backup
+  (`cloudhospital_2026-12-10T09-49-28.json.enc`, 816 rows). EXPLAIN proof:
+  `consultations_encounter_id_idx` already chosen naturally; payments
+  index path costed/valid (planner seq-scans the 5-row table today).
+  Baseline regenerated — diffs were volatile only (sessions/audit/
+  backup_logs/users.lastLoginAt) plus one lab order created by the
+  pre-existing `auth-http.e2e` spec run against the dev DB.

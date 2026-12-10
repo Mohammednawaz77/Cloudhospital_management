@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-09T21:31:11.038Z",
+  "generatedAt": "2026-12-10T09:57:00.829Z",
   "generator": "backend/scripts/frozen-baseline.ts",
   "tables": {
     "users": {
       "count": 14,
-      "sha256": "130b5e4c503095ef220b56e449ad2a413a0e2d3dfad0cc0d5c966a7ee0070cf2"
+      "sha256": "d9caf9249daeea83168bcbfc9bc4b2d00f1f1e04e842db942c5cca8fa5665916"
     },
     "roles": {
       "count": 10,
@@ -23,8 +23,8 @@
       "sha256": "32432fef56a924923988f8f16d7c0b8ff482e4b248740710851303ae888dc72d"
     },
     "sessions": {
-      "count": 53,
-      "sha256": "f452f49d027aed7f0ad1db4e2c9faa339e94ee2bca227c21ada1389d48c4c389"
+      "count": 57,
+      "sha256": "c7804f2060f5f5b477d50cab1070920765ce61ec466a0f2978e22e089f9630b5"
     },
     "password_reset_tokens": {
       "count": 0,
@@ -115,12 +115,12 @@
       "sha256": "749172a28ceeaa60965a1d32bc7941b23a18b9fe9bec6b9010fd0c70086cbec3"
     },
     "lab_orders": {
-      "count": 1,
-      "sha256": "b6f5cb1e17fec67d7722f92cae1b2fd7af6cecc95927006e6b4bb7ca523ce519"
+      "count": 2,
+      "sha256": "f0f316aa44e9e6798673d5fd319a6ec14bb91df178be5152fbd4090fe676a031"
     },
     "lab_order_items": {
-      "count": 1,
-      "sha256": "a7de71c713ed3977f5172fa8833979b89a914b2dca7506ce1b0b1b3ecdea0589"
+      "count": 2,
+      "sha256": "f99c1f164caa3868975e1890fff1702ec4440bf93c0eba1266514a486f1befea"
     },
     "lab_samples": {
       "count": 0,
@@ -203,20 +203,20 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "audit_logs": {
-      "count": 125,
-      "sha256": "c2928d9edd88f4df93bb1006f2fbddb1f04e52f1ee34870ea3a252f84d900fe7"
+      "count": 135,
+      "sha256": "966f27b3b4425a982e06745c31a814435efc385421babb8907bbba71ce3e7e3a"
     },
     "system_settings": {
       "count": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "backup_logs": {
-      "count": 5,
-      "sha256": "7f4f3467ddd5d47782657f3eabfbb12792f0d40c769418bbbbf2213bed728c62"
+      "count": 6,
+      "sha256": "79d818f78073913c562d50e3a5f669795a65808bd14985041d047d613d7a7461"
     },
     "code_counters": {
       "count": 3,
-      "sha256": "51f88e055c6d3e1e93461ba1aa1bf3afedfac8e4732630d429c93d72a78b3016"
+      "sha256": "eb31e324e7374a5565e4efd4c8683757c56bf39698ed13a5b1cd535ed5b18db2"
     },
     "idempotency_keys": {
       "count": 0,
