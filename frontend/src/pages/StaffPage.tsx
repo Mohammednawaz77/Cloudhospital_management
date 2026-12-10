@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { apiFetch } from '../services/api';
+import { ConfirmDialog } from '../components/ui/Dialog';
+import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface StaffRow {
   id: string;
@@ -26,6 +28,8 @@ export function StaffPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [removeTarget, setRemoveTarget] = useState<StaffRow | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
@@ -89,14 +93,20 @@ export function StaffPage() {
     }
   };
 
-  const handleRemove = async (s: StaffRow) => {
-    if (!window.confirm(`Remove ${s.firstName} ${s.lastName}${s.doctor ? ' (and their doctor profile)' : ''}?`)) return;
+  const handleRemove = (s: StaffRow) => setRemoveTarget(s);
+
+  const doRemove = async () => {
+    if (!removeTarget || removing) return;
+    setRemoving(true);
     setError(null);
     try {
-      await apiFetch(`/staff/${s.id}`, { method: 'DELETE' });
+      await apiFetch(`/staff/${removeTarget.id}`, { method: 'DELETE' });
+      setRemoveTarget(null);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove staff');
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -138,7 +148,7 @@ export function StaffPage() {
 
       <div className="bg-white rounded-xl border shadow-sm overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Loading staff...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Loading staff...</div>
         ) : (
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
@@ -160,7 +170,7 @@ export function StaffPage() {
                   <td className="px-4 py-3">{s.jobTitle}</td>
                   <td className="px-4 py-3 text-slate-500">{s.department?.name || '-'}</td>
                   <td className="px-4 py-3">{s.phone}</td>
-                  <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full text-xs bg-emerald-50 text-emerald-700">{s.status}</span></td>
+                  <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       <button onClick={() => openEdit(s)} className="px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100">
@@ -177,6 +187,23 @@ export function StaffPage() {
           </table>
         )}
       </div>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        onOpenChange={(o) => {
+          if (!o && !removing) setRemoveTarget(null);
+        }}
+        title="Remove staff member?"
+        message={
+          removeTarget
+            ? `Remove ${removeTarget.firstName} ${removeTarget.lastName}${removeTarget.doctor ? ' (and their doctor profile)' : ''}?`
+            : ''
+        }
+        confirmLabel="Remove"
+        danger
+        busy={removing}
+        onConfirm={() => void doRemove()}
+      />
     </div>
   );
 }

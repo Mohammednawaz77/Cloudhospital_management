@@ -2,6 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { CreditCard, Download, Plus, RotateCcw } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { useToast } from '../components/ui/Toast';
 
 interface Invoice {
   id: string;
@@ -17,12 +21,27 @@ interface Invoice {
 
 export function BillingPage() {
   const { hospital, hasPermission } = useAuth();
+  const { success } = useToast();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [patients, setPatients] = useState<Array<{ id: string; patientCode: string; firstName: string; lastName: string }>>([]);
   const [methods, setMethods] = useState<Array<{ id: string; name: string }>>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ patientId: '', invoiceType: 'OPD', description: 'OPD Consultation Fee', unitPrice: '500', discount: '0' });
   const [error, setError] = useState<string | null>(null);
+  // Phase 5: money actions in a dialog (was window.prompt x4). Same API
+  // payloads as before; pay still uses the first configured method.
+  const [action, setAction] = useState<{ kind: 'pay' | 'refund' | 'void'; invoice: Invoice } | null>(null);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const openAction = (kind: 'pay' | 'refund' | 'void', invoice: Invoice) => {
+    setAction({ kind, invoice });
+    setAmount(kind === 'pay' ? (Number(invoice.totalAmount) - Number(invoice.paidAmount)).toFixed(2) : '');
+    setReason('');
+    setActionError(null);
+  };
 
   const loadAll = async () => {
     const [invs, pats, mths] = await Promise.all([
@@ -59,52 +78,50 @@ export function BillingPage() {
     }
   };
 
-  const handlePay = async (inv: Invoice) => {
-    const remaining = Number(inv.totalAmount) - Number(inv.paidAmount);
-    const amtStr = window.prompt(`Enter payment amount (Balance: ${remaining.toFixed(2)}):`, remaining.toFixed(2));
-    if (!amtStr) return;
-    const methodId = methods[0]?.id;
-    if (!methodId) return;
+  const submitAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!action || busy) return;
+    const inv = action.invoice;
+    setBusy(true);
+    setActionError(null);
     try {
-      await apiFetch('/billing/payments', {
-        method: 'POST',
-        body: JSON.stringify({ invoiceId: inv.id, paymentMethodId: methodId, amount: Number(amtStr) }),
-      });
+      if (action.kind === 'pay') {
+        const methodId = methods[0]?.id;
+        if (!methodId) {
+          setActionError('No payment method configured');
+          return;
+        }
+        await apiFetch('/billing/payments', {
+          method: 'POST',
+          body: JSON.stringify({ invoiceId: inv.id, paymentMethodId: methodId, amount: Number(amount) }),
+        });
+        success(`Payment recorded for ${inv.invoiceNumber}`);
+      } else if (action.kind === 'refund') {
+        await apiFetch('/billing/refunds', {
+          method: 'POST',
+          body: JSON.stringify({ invoiceId: inv.id, amount: Number(amount), reason: reason.trim() }),
+        });
+        success(`Refund recorded for ${inv.invoiceNumber}`);
+      } else {
+        await apiFetch(`/billing/invoices/${inv.id}/void`, {
+          method: 'POST',
+          body: JSON.stringify({ reason: reason.trim() }),
+        });
+        success(`${inv.invoiceNumber} voided`);
+      }
+      setAction(null);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Payment failed');
+      setActionError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleRefund = async (inv: Invoice) => {
-    const amtStr = window.prompt(`Enter refund amount (Paid: ${inv.paidAmount}):`);
-    if (!amtStr) return;
-    const reason = window.prompt('Refund reason:');
-    if (!reason) return;
-    try {
-      await apiFetch('/billing/refunds', {
-        method: 'POST',
-        body: JSON.stringify({ invoiceId: inv.id, amount: Number(amtStr), reason }),
-      });
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Refund failed');
-    }
-  };
-
-  const handleVoid = async (inv: Invoice) => {
-    const reason = window.prompt(`Enter reason to void ${inv.invoiceNumber}:`);
-    if (!reason) return;
-    try {
-      await apiFetch(`/billing/invoices/${inv.id}/void`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Void failed');
-    }
-  };
+  const canSubmitAction =
+    action?.kind === 'void'
+      ? reason.trim().length > 0
+      : Number(amount) > 0 && (action?.kind === 'pay' || reason.trim().length > 0);
 
   return (
     <div className="space-y-6">
@@ -114,9 +131,9 @@ export function BillingPage() {
           <p className="text-sm text-slate-500">Invoices, partial payments, refunds, and downloadable PDF receipts</p>
         </div>
         {hasPermission('billing:write') && (
-          <button onClick={() => setShowCreate((v) => !v)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
+          <Button onClick={() => setShowCreate((v) => !v)}>
             <Plus className="w-4 h-4" /> New Invoice
-          </button>
+          </Button>
         )}
       </div>
 
@@ -157,27 +174,27 @@ export function BillingPage() {
                 <td className="px-4 py-3 font-mono text-xs font-semibold text-medical-700">{inv.invoiceNumber}</td>
                 <td className="px-4 py-3 font-medium">{inv.patient.firstName} {inv.patient.lastName}</td>
                 <td className="px-4 py-3 text-xs">{inv.invoiceType}</td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 tnum">
                   {hospital.currencySymbol}{inv.totalAmount} /{' '}
                   <span className="text-emerald-700 font-semibold">{hospital.currencySymbol}{inv.paidAmount}</span> /{' '}
                   <span className="text-amber-700 font-semibold">
                     {hospital.currencySymbol}{(Number(inv.totalAmount) - Number(inv.paidAmount)).toFixed(2)}
                   </span>
                 </td>
-                <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full text-xs bg-slate-100">{inv.status}</span></td>
+                <td className="px-4 py-3"><StatusBadge status={inv.status} /></td>
                 <td className="px-4 py-3 text-right space-x-1">
                   {inv.status !== 'PAID' && inv.status !== 'VOID' && hasPermission('billing:write') && (
-                    <button onClick={() => handlePay(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-700 text-xs font-medium">
+                    <button onClick={() => openAction('pay', inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-700 text-xs font-medium">
                       <CreditCard className="w-3.5 h-3.5" /> Pay
                     </button>
                   )}
                   {Number(inv.paidAmount) > 0 && hasPermission('billing:refund') && (
-                    <button onClick={() => handleRefund(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-50 text-red-700 text-xs font-medium">
+                    <button onClick={() => openAction('refund', inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-50 text-red-700 text-xs font-medium">
                       <RotateCcw className="w-3.5 h-3.5" /> Refund
                     </button>
                   )}
                   {Number(inv.paidAmount) === 0 && inv.status !== 'VOID' && hasPermission('billing:refund') && (
-                    <button onClick={() => handleVoid(inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 text-xs font-medium">
+                    <button onClick={() => openAction('void', inv)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 text-xs font-medium">
                       Void
                     </button>
                   )}
@@ -195,6 +212,84 @@ export function BillingPage() {
           </tbody>
         </table>
       </div>
+
+      {action && (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (!o && !busy) setAction(null);
+          }}
+          title={
+            action.kind === 'pay'
+              ? 'Record payment'
+              : action.kind === 'refund'
+                ? 'Record refund'
+                : `Void ${action.invoice.invoiceNumber}`
+          }
+          description={`${action.invoice.invoiceNumber} · ${action.invoice.patient.firstName} ${action.invoice.patient.lastName}`}
+          footer={
+            <>
+              <Button type="button" variant="secondary" onClick={() => setAction(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="billing-action-form"
+                variant={action.kind === 'void' ? 'danger' : 'primary'}
+                loading={busy}
+                disabled={!canSubmitAction}
+              >
+                {action.kind === 'pay' ? 'Record payment' : action.kind === 'refund' ? 'Record refund' : 'Void invoice'}
+              </Button>
+            </>
+          }
+        >
+          <form id="billing-action-form" onSubmit={submitAction} className="space-y-4">
+            {actionError && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{actionError}</div>
+            )}
+            {action.kind !== 'void' && (
+              <div>
+                <label htmlFor="billing-amount" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  {action.kind === 'pay'
+                    ? `Amount (Balance: ${hospital.currencySymbol}${(Number(action.invoice.totalAmount) - Number(action.invoice.paidAmount)).toFixed(2)})`
+                    : `Refund amount (Paid: ${hospital.currencySymbol}${action.invoice.paidAmount})`}{' '}
+                  <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="billing-amount"
+                  autoFocus
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tnum focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+                />
+                {action.kind === 'pay' && methods[0] && (
+                  <p className="text-xs text-slate-500 mt-1.5">Via {methods[0].name}</p>
+                )}
+              </div>
+            )}
+            {action.kind !== 'pay' && (
+              <div>
+                <label htmlFor="billing-reason" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  {action.kind === 'refund' ? 'Refund reason' : 'Void reason'} <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="billing-reason"
+                  autoFocus={action.kind === 'void'}
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder={action.kind === 'refund' ? 'Reason for refund' : 'Reason for voiding this invoice'}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+                />
+              </div>
+            )}
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }

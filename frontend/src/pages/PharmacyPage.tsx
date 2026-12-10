@@ -3,6 +3,7 @@ import { Plus, Printer, RotateCcw, ShoppingCart, Package, ArrowUpDown, Search, A
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { PharmacyInvoicePrintSheet, PharmacyPrintSale } from '../components/PharmacyInvoicePrintSheet';
+import { PromptDialog } from '../components/ui/Dialog';
 import { Autocomplete } from '../components/Autocomplete';
 
 interface Medicine {
@@ -98,6 +99,8 @@ export function PharmacyPage() {
     reorderLevel: '10',
   });
   const [saleForm, setSaleForm] = useState<{ patientId: string; customerName: string; items: Array<{ medicineId: string; quantity: string; unit: 'base' | 'pack' }> }>({ patientId: '', customerName: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
+  const [returnSaleId, setReturnSaleId] = useState<string | null>(null);
+  const [returning, setReturning] = useState(false);
 
   const [showAddStock, setShowAddStock] = useState(false);
   const [addStockForm, setAddStockForm] = useState({ medicineId: '', quantity: '', batchNumber: '', expiryDate: '', dateAdded: new Date().toISOString().split('T')[0] });
@@ -300,20 +303,26 @@ export function PharmacyPage() {
     setTimeout(() => window.print(), 60);
   };
 
-  const handleReturn = async (saleId: string) => {
-    const reason = window.prompt('Enter reason for pharmacy return:');
-    if (!reason) return;
+  const handleReturn = (saleId: string) => setReturnSaleId(saleId);
+
+  const doReturn = async (reason: string) => {
+    const saleId = returnSaleId;
+    if (!saleId || returning) return;
+    setReturning(true);
     setError(null);
     try {
       await apiFetch(`/pharmacy/sales/${saleId}/return`, {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
+      setReturnSaleId(null);
       setMessage('Sale returned and batch stock restored.');
       await loadCore();
       if (activeTab === 'stock') await loadStock();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Return failed');
+    } finally {
+      setReturning(false);
     }
   };
 
@@ -803,6 +812,17 @@ export function PharmacyPage() {
           </>
         )}
       </div>
+      <PromptDialog
+        open={returnSaleId !== null}
+        onOpenChange={(o) => {
+          if (!o && !returning) setReturnSaleId(null);
+        }}
+        title="Return sale"
+        label="Reason for pharmacy return"
+        confirmLabel="Return sale"
+        busy={returning}
+        onSubmit={(reason) => void doReturn(reason)}
+      />
       {printSale && <PharmacyInvoicePrintSheet hospital={hospital} sale={printSale} />}
     </>
   );

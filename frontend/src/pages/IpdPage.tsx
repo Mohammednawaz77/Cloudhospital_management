@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRightLeft, BedDouble, Download, HeartPulse, Plus } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { PromptDialog } from '../components/ui/Dialog';
 
 interface Ward {
   id: string;
@@ -45,6 +46,8 @@ export function IpdPage() {
   const [careAdm, setCareAdm] = useState<Record<string, any> | null>(null);
   const [transferAdmId, setTransferAdmId] = useState<string | null>(null);
   const [transferBedId, setTransferBedId] = useState('');
+  const [dischargeTargetId, setDischargeTargetId] = useState<string | null>(null);
+  const [discharging, setDischarging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
   const [setupMsg, setSetupMsg] = useState<string | null>(null);
@@ -219,18 +222,24 @@ export function IpdPage() {
     }
   };
 
-  const handleDischarge = async (id: string) => {
-    const summary = window.prompt('Enter discharge summary & follow-up instructions:');
-    if (!summary) return;
+  const handleDischarge = (id: string) => setDischargeTargetId(id);
+
+  const doDischarge = async (summary: string) => {
+    const id = dischargeTargetId;
+    if (!id || discharging) return;
+    setDischarging(true);
     setError(null);
     try {
       await apiFetch(`/ipd/admissions/${id}/discharge`, {
         method: 'POST',
         body: JSON.stringify({ dischargeSummary: summary }),
       });
+      setDischargeTargetId(null);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Discharge failed');
+    } finally {
+      setDischarging(false);
     }
   };
 
@@ -503,6 +512,19 @@ export function IpdPage() {
           </tbody>
         </table>
       </div>
+
+      <PromptDialog
+        open={dischargeTargetId !== null}
+        onOpenChange={(o) => {
+          if (!o && !discharging) setDischargeTargetId(null);
+        }}
+        title="Discharge patient"
+        label="Discharge summary & follow-up instructions"
+        multiline
+        confirmLabel="Discharge"
+        busy={discharging}
+        onSubmit={(summary) => void doDischarge(summary)}
+      />
     </div>
   );
 }

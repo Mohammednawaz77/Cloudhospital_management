@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X } from 'lucide-react';
 import { apiFetch } from '../services/api';
+import { ConfirmDialog } from '../components/ui/Dialog';
 
 interface RoleOption {
   id: string;
@@ -59,6 +60,8 @@ export function UsersPage() {
     username: string;
     items: ActivityEntry[];
   } | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<UserRecord | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -148,14 +151,20 @@ export function UsersPage() {
     }
   };
 
-  const handleRemove = async (user: UserRecord) => {
-    if (!window.confirm(`Remove user @${user.username}? This disables the account and revokes all sessions. This cannot be undone from the UI.`)) return;
+  const handleRemove = (user: UserRecord) => setRemoveTarget(user);
+
+  const doRemove = async () => {
+    if (!removeTarget || removing) return;
+    setRemoving(true);
     setError(null);
     try {
-      await apiFetch(`/users/${user.id}`, { method: 'DELETE' });
+      await apiFetch(`/users/${removeTarget.id}`, { method: 'DELETE' });
+      setRemoveTarget(null);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove user');
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -480,6 +489,23 @@ export function UsersPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        onOpenChange={(o) => {
+          if (!o && !removing) setRemoveTarget(null);
+        }}
+        title="Remove user?"
+        message={
+          removeTarget
+            ? `Remove user @${removeTarget.username}? This disables the account and revokes all sessions. This cannot be undone from the UI.`
+            : ''
+        }
+        confirmLabel="Remove user"
+        danger
+        busy={removing}
+        onConfirm={() => void doRemove()}
+      />
     </div>
   );
 }

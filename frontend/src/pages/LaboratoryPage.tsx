@@ -3,6 +3,7 @@ import { FlaskConical, Plus, Trash2, Search, ChevronDown, ChevronUp, FileText, C
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { LabReportPrintSheet, LabPrintOrder } from '../components/LabReportPrintSheet';
+import { PromptDialog } from '../components/ui/Dialog';
 import { Autocomplete } from '../components/Autocomplete';
 
 interface LabParameter {
@@ -92,6 +93,7 @@ export function LaboratoryPage() {
   const canReports = hasPermission('billing:read');
 
   const [activeSection, setActiveSection] = useState<Section>('reports');
+  const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState('');
@@ -563,12 +565,11 @@ export function LaboratoryPage() {
     }
   };
 
-  const verifyCard = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
+  const doVerify = async (id: string, decision: 'APPROVED' | 'REJECTED', comments: string) => {
     if (verifyingId) return;
     setVerifyingId(id);
     setError(null);
     setMessage(null);
-    const comments = decision === 'REJECTED' ? window.prompt('Reason for rejection / correction request:') || 'Correction required' : 'Verified';
     const old = orders.find((o) => o.id === id)?.status;
     try {
       const d = await apiFetch<LabOrder>(`/laboratory/orders/${id}/verify`, { method: 'POST', body: JSON.stringify({ decision, comments }) });
@@ -580,6 +581,17 @@ export function LaboratoryPage() {
     } finally {
       setVerifyingId(null);
     }
+  };
+
+  const verifyCard = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    // Phase 5: rejection reason via dialog (was window.prompt). Submitting
+    // empty still defaults to 'Correction required' (prior semantics);
+    // cancelling now aborts instead of rejecting with the default.
+    if (decision === 'REJECTED') {
+      setRejectTargetId(id);
+      return;
+    }
+    await doVerify(id, 'APPROVED', 'Verified');
   };
 
   const cancelOrder = async (id: string) => {
@@ -1440,6 +1452,26 @@ export function LaboratoryPage() {
           </div>
         )}
       </div>
+
+      <PromptDialog
+        open={rejectTargetId !== null}
+        onOpenChange={(o) => {
+          if (!o) setRejectTargetId(null);
+        }}
+        title="Reject lab order"
+        description="The ordering doctor will see this reason and a correction will be requested."
+        label="Reason for rejection / correction request"
+        multiline
+        required={false}
+        placeholder="Correction required"
+        confirmLabel="Reject order"
+        busy={verifyingId !== null}
+        onSubmit={(comments) => {
+          const id = rejectTargetId;
+          setRejectTargetId(null);
+          if (id) void doVerify(id, 'REJECTED', comments || 'Correction required');
+        }}
+      />
 
       {printOrder && <LabReportPrintSheet hospital={hospital} order={printOrder} />}
     </>
