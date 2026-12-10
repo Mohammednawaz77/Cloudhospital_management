@@ -324,6 +324,7 @@ model Encounter {
 
   @@index([patientId])
   @@index([type, status])
+  @@index([appointmentId])
   @@map("encounters")
 }
 
@@ -349,6 +350,7 @@ model Consultation {
 
   @@index([patientId])
   @@index([doctorId])
+  @@index([encounterId])
   @@map("consultations")
 }
 
@@ -977,6 +979,9 @@ model Payment {
   paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id])
 
   @@index([paidAt])
+  @@index([invoiceId])
+  @@index([appointmentId])
+  @@index([paymentMethodId])
   @@map("payments")
 }
 
@@ -1005,6 +1010,8 @@ model Expense {
   recordedById String   @map("recorded_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  @@index([recordedById])
+  @@index([incurredAt])
   @@map("expenses")
 }
 
