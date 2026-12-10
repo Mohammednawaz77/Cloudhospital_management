@@ -432,6 +432,9 @@ model Bed {
   @@map("beds")
 }
 
+// Phase 4 DB guards (migration 20261210_phase4_constraints): inserts into
+// vital_records/nursing_notes/medication_administrations and clinical_notes
+// edits are blocked once DISCHARGED; mirrors ipd.service ADMITTED guards.
 model Admission {
   id               String    @id @default(uuid()) @db.Uuid
   admissionNumber  String    @unique @map("admission_number") @db.VarChar(30)
@@ -510,6 +513,9 @@ model MedicationAdministration {
   @@map("medication_administrations")
 }
 
+// Phase 4 DB constraints (migration 20261210_phase4_constraints; not
+// expressible in Prisma schema): partial unique indexes enforce one
+// current allocation per bed and per admission.
 model BedAllocation {
   id          String    @id @default(uuid()) @db.Uuid
   admissionId String    @map("admission_id") @db.Uuid
@@ -642,6 +648,9 @@ model LabSample {
   @@map("lab_samples")
 }
 
+// Phase 4 DB guard (migration 20261210_phase4_constraints): parameters of
+// a VERIFIED result are immutable and VERIFIED rows cannot be deleted;
+// mirrors laboratory.service finalized-result guards.
 model LabResult {
   id              String    @id @default(uuid()) @db.Uuid
   labOrderItemId  String    @map("lab_order_item_id") @db.Uuid
@@ -789,6 +798,9 @@ model PurchaseItem {
   @@map("purchase_items")
 }
 
+// Phase 4 DB constraint (migration 20261210_phase4_constraints):
+// CHECK (quantity_on_hand >= 0). Expired batches are excluded at service
+// level (pharmacy FEFO); no DB rule can express time-based expiry.
 model MedicineBatch {
   id            String   @id @default(uuid()) @db.Uuid
   medicineId    String   @map("medicine_id") @db.Uuid
