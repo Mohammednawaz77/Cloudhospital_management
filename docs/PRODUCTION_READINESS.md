@@ -251,7 +251,7 @@ Allergies/chronic warnings · ICD-10 · drug master + interactions · GST invoic
 
 ## 8. Items needing your decision (accumulated)
 
-1. **Palette:** A (Clinical Teal), B (Midnight Indigo), or keep current navy/medical blue — needed before Phase 5.
+1. **Palette:** **DECIDED 2026-12-10 — Option A "Clinical Teal"** (owner-approved). App UI only; frozen print palette unchanged. Needed before Phase 5.
 2. **Hosting/DB:** confirm Hostinger VPS + stay-on-Neon vs VPS-local Postgres (affects Phase 1 compose + backup target). No change made.
 3. **Backup targets:** RPO/RTO confirmation + off-site location for encrypted dumps (Phase 1).
 4. **Financial-year invoice numbering reset:** proposed only, not applied (would change a frozen format — your call).

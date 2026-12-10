@@ -117,7 +117,7 @@ rotate/store off-box before production.
 ## 8. Health checks
 
 - Container: `HEALTHCHECK` hits `GET /api/v1/health/ready` (DB `SELECT 1`,
-  2s budget; 503 when unreachable). Render `healthCheckPath` likewise.
+  5s budget; 503 when unreachable). Render `healthCheckPath` likewise.
 - Liveness only (no deps): `GET /api/v1/health/live`.
 - Manual: `curl -fsS https://<domain>/api/v1/health/ready`.
 - Neon dashboard for pooler saturation.
@@ -152,3 +152,63 @@ rotate/store off-box before production.
   Baseline regenerated — diffs were volatile only (sessions/audit/
   backup_logs/users.lastLoginAt) plus one lab order created by the
   pre-existing `auth-http.e2e` spec run against the dev DB.
+
+## 10. Security & DPDP (Phase 3)
+
+- **Login throttling:** per-IP 15/min on `/auth/login` (10/min on password
+  reset + 2FA verify) plus per-account lockout (5 fails → 15 min).
+- **Sessions:** opaque hashed tokens; idle timeout `SESSION_IDLE_MINUTES`
+  (default 30; 7 days for remember-me), absolute expiry fixed at login
+  (`absolute_expires_at`, never extended), token+CSRF rotation every
+  `SESSION_ROTATION_AFTER_MINUTES` (default 360) with cookies reissued
+  transparently. Password change/reset revokes other sessions.
+- **2FA (TOTP):** SUPER_ADMIN/ACCOUNTANT enrol via `POST /auth/2fa/setup`
+  → confirm `/auth/2fa/enable` with an authenticator code. Secrets are
+  AES-256-GCM encrypted with a SHA-256-derived key from `SESSION_SECRET`
+  — **rotating `SESSION_SECRET` therefore invalidates enrolled TOTP
+  secrets** (affected users re-enrol; login then asks for setup again).
+  Login for enrolled users returns `{requiresTotp, totpChallenge}` (5-min
+  HMAC challenge) instead of a session; `POST /auth/2fa/verify` completes.
+- **Passwords:** policy on set/change/reset — ≥12 chars, ≥3 character
+  classes, local common-password list, no username substring. Seeded
+  accounts still on the dev seed password were flagged
+  `mustChangePassword` (2026-12-10 sweep: 8 accounts); fresh seeds
+  set the flag at creation. Login itself is never policy-blocked.
+- **PHI read auditing:** patient view, lab order view/report PDF,
+  prescription PDF, and all six IDOR-guarded PDF downloads write audit
+  entries (`PHI_*`, `PDF_*_VIEW`) with `breakGlass` metadata.
+- **Audit integrity:** append-only at DB level (trigger blocks UPDATE/
+  DELETE on `audit_logs` — even the app owner role) + SHA-256 hash chain
+  (`prevHash`/`entryHash`, canonical JSON). Verify with
+  `cd backend && npx tsx scripts/verify-audit-chain.ts`. Metadata
+  redacts secrets AND direct identifiers (name/phone/email/address).
+  Export: `GET /api/v1/audit-logs/export.csv` (SUPER_ADMIN only).
+  Retention: retained indefinitely in Postgres (append-only); export
+  CSV for archival per your DPDP retention schedule.
+- **Break-glass:** DOCTOR/HOSPITAL_MANAGER/SUPER_ADMIN may
+  `POST /api/v1/audit-logs/break-glass` {entityType, entityId, reason≥10}
+  for one record, 15-minute window; use is audited (`BREAK_GLASS_USED`).
+  Honored by doctor-scoped reads (patient, lab order/report, prescription
+  and the six PDF downloads). Caveat: billing invoice/receipt PDFs also
+  require `billing:read`, which the pure DOCTOR role does not hold — the
+  permission check runs first, so break-glass applies there only for a
+  doctor who also holds that permission.
+- **IDOR sweep:** the six PDFs (billing invoice/receipt, pharmacy sale,
+  appointment receipt, admission, discharge summary) now enforce the
+  same doctor-ownership rule as lab reports/prescriptions; other roles
+  unchanged. Linkage verification (invoice↔encounter patient match) is
+  SEC-5 — Phase 4 candidate, not silently changed here.
+- **Dependency audit (2026-12-10):** frontend 0 vulnerabilities. Backend
+  46 (14 high) — all remaining highs need major upgrades (Nest 11→12
+  chain incl. body-parser/multer transitives, zod v3→v4) and are
+  **accepted risk documented here**, not force-fixed: the app sets an
+  explicit valid body limit (`express.json 10mb`), has no upload
+  endpoints (multer unused), and CLI/glob advisories are dev-only
+  (production image installs `--omit=dev`). Plan the Nest 12 / zod v4
+  upgrade as its own maintenance change with full test pass; Dependabot
+  (`.github/dependabot.yml`) now proposes weekly minor/patch PRs.
+- **Encryption of existing columns:** none changed (propose-only per
+  roadmap). New sensitive fields (TOTP secrets today; ABHA/govt IDs in a
+  future Phase 7) must be encrypted at rest following the TOTP pattern.
+  Patient consent records/export workflows belong to ABHA/ABDM scope
+  (Phase 7, propose-only) — not fabricated here.
