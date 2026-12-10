@@ -256,3 +256,38 @@ rotate/store off-box before production.
   (negative-stock CHECK, duplicate-current-bed unique violation,
   verified-parameter and discharged-charting trigger raises) — no probe
   data persisted. Baseline regenerated after probes.
+
+## 12. Frontend (Phase 5)
+
+- **Palette (Option A "Clinical Teal", app UI only):** the `medical`
+  Tailwind ramp is now teal anchored at `#0F766E` (600) with the full
+  50–900 scale defined (200/300/400 were previously dead tokens), and the
+  `navy` ramp is the deep-teal sidebar scale (`900 = #0A2E2A`). Class
+  names are unchanged, so every existing `bg-medical-*`/`bg-navy-*`
+  surface restyles at once. Frozen print sheets use none of these tokens
+  (slate + hard-coded hex only) — print snapshots verified 4/4 after the
+  change. Inter is now self-hosted (`@fontsource-variable/inter`, bundled
+  by Vite): note printed documents now render in Inter instead of the OS
+  sans fallback (markup/layout metrics unchanged; snapshots are HTML).
+- **Shared UI kit** (`frontend/src/components/ui/`): Radix-based
+  `Dialog`/`ConfirmDialog`/`PromptDialog` (Escape + focus handling from
+  Radix), `StatusBadge` (+`toneForStatus`), `Toast` (provider mounted in
+  AppLayout), `Button`, `Skeleton`/`TableSkeleton`, and a `CommandPalette`
+  (Ctrl/Cmd+K quick navigation over the permission-filtered sidebar nav;
+  header button on ≥sm screens).
+- **Prompt/confirm migration:** all `window.prompt`/`window.confirm`
+  sites replaced with kit dialogs, same API payloads — Billing pay /
+  refund / void (amount + reason in one dialog; success toasts; invoice
+  status via StatusBadge; tabular money), lab order reject (empty submit
+  still defaults to "Correction required"; **cancelling now aborts**
+  instead of rejecting with the default — deliberate fix, previously a
+  prompt-Cancel still rejected), IPD discharge summary, pharmacy return
+  reason, staff/user removal confirms, and the AppLayout sign-out modal.
+  Staff status pill now reflects the actual status (was always green).
+- **Deferred (needs visual verification cycles):** TanStack Query and
+  react-hook-form wholesale migration of the hand-rolled page state,
+  dark mode, and remaining page-by-page kit adoption (loading skeletons /
+  empty states / toasts beyond the migrated flows). Do these with browser
+  testing (1366×768 + 390×844) and per-page preservation checks — not
+  blind. Initial bundle after Phase 5: 263 kB / 85.9 kB gzip (target
+  <250 kB gzip ✓).
