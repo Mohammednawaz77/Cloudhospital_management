@@ -43,14 +43,23 @@ export class OpdService implements OnModuleInit, OnModuleDestroy {
 
   async closeExpiredOpdVisits(): Promise<number> {
     const { start } = istDayBounds();
-    const res = await this.prisma.encounter.updateMany({
-      where: { type: 'OPD', status: 'OPEN', startedAt: { lt: start } },
-      data: { status: 'CLOSED', closedAt: new Date(), version: { increment: 1 } },
+    // Phase 2 (OPS-6): transaction-scoped advisory lock so concurrent
+    // instances/timers run the sweep at most once. Behavior identical:
+    // same predicate, same fields, same version increment; losers skip.
+    // (Transaction-scoped = safe behind PgBouncer transaction pooling.)
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtext('cloudhospital_opd_autoclose')::bigint) AS locked`;
+      if (!rows[0]?.locked) return 0;
+      const res = await tx.encounter.updateMany({
+        where: { type: 'OPD', status: 'OPEN', startedAt: { lt: start } },
+        data: { status: 'CLOSED', closedAt: new Date(), version: { increment: 1 } },
+      });
+      if (res.count > 0) {
+        this.logger.log(`Auto-closed ${res.count} expired OPD visit(s)`);
+      }
+      return res.count;
     });
-    if (res.count > 0) {
-      this.logger.log(`Auto-closed ${res.count} expired OPD visit(s)`);
-    }
-    return res.count;
   }
 
   private isDoctorOnly(actor?: AuthenticatedUser): boolean {

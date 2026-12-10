@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 /**
@@ -25,6 +25,7 @@ const SOFT_DELETE_MODELS = new Set([
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
     super({
+      log: [{ emit: 'event', level: 'query' }],
       transactionOptions: {
         maxWait: 20000,
         timeout: 60000,
@@ -64,6 +65,23 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         },
       },
     });
+
+    // Phase 2: slow-query log (PERF-2). Logs duration + SQL text with
+    // $n placeholders ONLY — parameter values (may contain PHI) are never
+    // logged. Threshold via SLOW_QUERY_MS (default 500; 0 disables).
+    // NOTE: $on must be registered on the base client — Prisma extended
+    // clients do not expose $on.
+    const slowQueryMs = Number(process.env.SLOW_QUERY_MS || 500);
+    if (slowQueryMs > 0) {
+      const slowLogger = new Logger(PrismaService.name);
+      (this as any).$on('query', (e: any) => {
+        if (e.duration > slowQueryMs) {
+          slowLogger.warn(
+            `slow query ${e.duration}ms: ${String(e.query).slice(0, 200)}`,
+          );
+        }
+      });
+    }
 
     // Prisma clients are proxies, so delegates cannot be copied with
     // Object.assign. Return a Proxy that resolves every property through

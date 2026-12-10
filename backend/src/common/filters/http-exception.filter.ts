@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { captureExceptionSafe } from '../observability/sentry';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -35,7 +36,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     } else {
       const errMessage = exception instanceof Error ? exception.message : 'Unknown error';
-      this.logger.error(`Unhandled error on ${request.method} ${request.url}: ${errMessage}`);
+      const requestId = (request as Request & { id?: string }).id;
+      this.logger.error(
+        `Unhandled error on ${request.method} ${request.url}: ${errMessage}`,
+      );
+      captureExceptionSafe(exception, { requestId });
     }
 
     response.status(status).json(body);
