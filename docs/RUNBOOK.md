@@ -212,3 +212,47 @@ rotate/store off-box before production.
   future Phase 7) must be encrypted at rest following the TOTP pattern.
   Patient consent records/export workflows belong to ABHA/ABDM scope
   (Phase 7, propose-only) — not fabricated here.
+
+## 11. Backend quality (Phase 4)
+
+- **Error envelope `code`:** every error response now carries an additive
+  machine-readable `code` (e.g. `BAD_REQUEST`, `FORBIDDEN`, `NOT_FOUND`,
+  `INTERNAL_ERROR`) alongside the unchanged `statusCode`/`message`/
+  `timestamp`/`path` (+ Zod `errors` where present). An explicit `code`
+  thrown by a service wins. Legacy clients ignore unknown fields.
+- **Pagination metadata:** unchanged by design — the audit list already
+  returns `{items,total,totalPages}`; all other lists keep their frozen
+  bare-array shapes (enveloping them would break the preservation rule).
+- **DB constraints** (`20261210_phase4_constraints`, applied after backup
+  `cloudhospital_2026-12-10T12-00-20.json.enc`, 855 rows; data verified
+  clean first): `medicine_batches` CHECK `quantity_on_hand >= 0`; partial
+  unique indexes = one current bed allocation per bed and per admission;
+  triggers make VERIFIED lab results immutable (parameters editable only
+  via a new result version; status may only move to `AMENDED`) and
+  discharged admissions read-only for charting (vitals/nursing/MAR
+  inserts + clinical-notes edits blocked). Expired batches remain a
+  service rule (pharmacy FEFO excludes past-expiry batches using the IST
+  today) — Postgres CHECKs cannot express time-based rules. Prisma schema
+  cannot express these objects, so they live in migration SQL only (drift
+  notes in `schema.prisma` comments); do not drop them on `migrate dev`.
+- **IST handling centralized** (`hospital-date.ts`): dashboard, reports,
+  pharmacy stock/sale, and appointment date filters previously used
+  server-local `setHours` day bounds — on a UTC VPS that shifted "today"
+  by 5.5h. All now use IST calendar-day helpers (identical results on an
+  Asia/Kolkata server). `indianFinancialYearBounds()` (Apr–Mar IST) exists
+  as logic + tests only; document numbering formats remain frozen.
+- **OpenAPI:** `GET /api/v1/openapi.json` generated from the Zod schemas
+  each controller registers (`src/openapi/openapi.registry.ts`, 126 routes
+  / 102 paths). Default OFF (`OPENAPI_ENABLED` unset/false → 404); when
+  enabled, SUPER_ADMIN session required (others 403, unauthenticated
+  401). Keep disabled in production. New endpoints: register the route
+  next to its schema in the controller so the doc stays accurate.
+- **Shared types via npm workspaces:** deferred — the Docker build context
+  and separate frontend/backend installs make a root workspace a
+  deploy-pipeline change, not a Phase 4 code change. Revisit if a third
+  consumer of the shared schemas appears.
+- **Phase 4 migration note (2026-12-10):** backup above (855 rows);
+  constraints verified behaviorally in rolled-back transactions
+  (negative-stock CHECK, duplicate-current-bed unique violation,
+  verified-parameter and discharged-charting trigger raises) — no probe
+  data persisted. Baseline regenerated after probes.

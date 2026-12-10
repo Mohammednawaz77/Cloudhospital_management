@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-10T11:23:29.865Z",
+  "generatedAt": "2026-12-10T12:34:25.511Z",
   "generator": "backend/scripts/frozen-baseline.ts",
   "tables": {
     "users": {
       "count": 14,
-      "sha256": "ae41d00b74b01549c4fb945b1dfab0c145986713c89dbbe1cebd12cea4b56a21"
+      "sha256": "c7c858ea25852776ebab8b2417b91ba90b978b53f66545fcf8c7517ca2f40a5b"
     },
     "roles": {
       "count": 10,
@@ -23,8 +23,8 @@
       "sha256": "32432fef56a924923988f8f16d7c0b8ff482e4b248740710851303ae888dc72d"
     },
     "sessions": {
-      "count": 70,
-      "sha256": "d8a5443f163d6574fc82313106ace52038f0ec8ce2deb583078c3f8870d7a8d2"
+      "count": 74,
+      "sha256": "da2a5979a04b6589ef7b77530dccd0ac30cd8866f97cdef716ef379a3b67ff62"
     },
     "password_reset_tokens": {
       "count": 0,
@@ -203,16 +203,16 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "audit_logs": {
-      "count": 159,
-      "sha256": "82169ec6817e87268c9eaba71d126a01660e3e8cea1e176dbaa5c9935e1bada4"
+      "count": 163,
+      "sha256": "5f4db171a70fb1a990128894e296e93db760a6ca57397e37ab125b27f531d630"
     },
     "system_settings": {
       "count": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "backup_logs": {
-      "count": 7,
-      "sha256": "73f74b66b2d44345af2097dc358d02225df4cce70d80ed6d53421dcf0e204e76"
+      "count": 8,
+      "sha256": "37e93db0f19c4f10a8fb79a16fd906681adc1a21662de29f8952201bd52e156c"
     },
     "code_counters": {
       "count": 3,
