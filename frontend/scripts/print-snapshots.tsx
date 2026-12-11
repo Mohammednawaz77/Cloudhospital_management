@@ -139,9 +139,10 @@ function renderAll(): Record<string, string> {
                 status: 'VERIFIED',
                 technicianNotes: null,
                 parameters: [
-                  { value: '14.2', abnormalFlag: null, labTestParameter: { name: 'Hemoglobin' } },
-                  { value: '185', abnormalFlag: 'HIGH', labTestParameter: { name: 'Platelet Count' } },
-                  { value: '3.1', abnormalFlag: 'LOW', labTestParameter: { name: 'Neutrophils' } },
+                  { value: '14.2', abnormalFlag: null, labTestParameter: { name: 'Hemoglobin', unit: 'g/dL', referenceRange: '13.0-17.0', normalMin: 13, normalMax: 17 } },
+                  { value: '185', abnormalFlag: 'HIGH', labTestParameter: { name: 'Platelet Count', unit: 'x10^9/L', referenceRange: '150-400', normalMin: 150, normalMax: 400 } },
+                  { value: '3.1', abnormalFlag: 'LOW', labTestParameter: { name: 'Neutrophils', unit: 'x10^9/L', referenceRange: '4.0-7.0', normalMin: 4, normalMax: 7 } },
+                  { value: '38', abnormalFlag: 'CRITICAL', labTestParameter: { name: 'Serum Glucose', unit: 'mg/dL', referenceRange: '70-100', normalMin: 70, normalMax: 100 } },
                 ],
                 verifications: [{ decision: 'VERIFIED', comments: null, verifiedAt: MIDDAY_IST }],
               },

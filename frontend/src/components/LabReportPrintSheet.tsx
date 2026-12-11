@@ -15,7 +15,19 @@ export interface LabPrintOrder {
       id: string;
       status: string;
       technicianNotes: string | null;
-      parameters: Array<{ value: string; abnormalFlag: string | null; labTestParameter: { name: string } }>;
+      parameters: Array<{
+        value: string;
+        abnormalFlag: string | null;
+        unit?: string | null;
+        referenceRange?: string | null;
+        labTestParameter: {
+          name: string;
+          unit?: string | null;
+          referenceRange?: string | null;
+          normalMin?: number | string | null;
+          normalMax?: number | string | null;
+        };
+      }>;
       verifications: Array<{ decision: string; comments: string | null; verifiedAt: string }>;
     }>;
   }>;
@@ -37,6 +49,9 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
 
   const orderedDate = new Date(order.orderedAt);
   const patientFullName = `${order.patient.firstName} ${order.patient.lastName}`.trim();
+
+  const fmtRange = (v: number | string | null | undefined) =>
+    v === null || v === undefined || v === '' ? '—' : String(Number(v));
 
   return (
     <div className="hidden print:flex a4-print-sheet flex-col justify-between bg-white text-slate-900 text-[11pt] leading-tight">
@@ -104,6 +119,10 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
                       <tr className="border-b border-slate-300 text-left">
                         <th className="py-1 font-semibold">Parameter</th>
                         <th className="py-1 font-semibold text-right">Value</th>
+                        <th className="py-1 font-semibold">Unit</th>
+                        <th className="py-1 font-semibold">Reference Range</th>
+                        <th className="py-1 font-semibold text-right">Min</th>
+                        <th className="py-1 font-semibold text-right">Max</th>
                         <th className="py-1 font-semibold text-center">Flag</th>
                       </tr>
                     </thead>
@@ -112,8 +131,18 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
                         <tr key={idx} className="border-b border-slate-100">
                           <td className="py-1">{p.labTestParameter.name}</td>
                           <td className="py-1 text-right font-medium">{p.value}</td>
+                          <td className="py-1 whitespace-nowrap">
+                            {p.labTestParameter.unit || p.unit || '—'}
+                          </td>
+                          <td className="py-1 whitespace-nowrap">
+                            {p.labTestParameter.referenceRange || p.referenceRange || '—'}
+                          </td>
+                          <td className="py-1 text-right whitespace-nowrap">{fmtRange(p.labTestParameter.normalMin)}</td>
+                          <td className="py-1 text-right whitespace-nowrap">{fmtRange(p.labTestParameter.normalMax)}</td>
                           <td className="py-1 text-center">
-                            {p.abnormalFlag === 'HIGH' ? (
+                            {p.abnormalFlag === 'CRITICAL' ? (
+                              <span className="font-bold text-red-700">Critical</span>
+                            ) : p.abnormalFlag === 'HIGH' ? (
                               <span className="font-bold text-red-600">High</span>
                             ) : p.abnormalFlag === 'LOW' ? (
                               <span className="font-bold text-amber-600">Low</span>
