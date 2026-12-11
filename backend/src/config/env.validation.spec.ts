@@ -58,6 +58,21 @@ describe('validateEnv (Phase 2)', () => {
     expect(out.SESSION_SECRET).toBe(STRONG_SECRET);
   });
 
+  it('normalizes uppercase Render-style values (PRODUCTION / TRUE)', () => {
+    const out = validateEnv({
+      NODE_ENV: 'PRODUCTION',
+      DATABASE_URL: DEV_URL,
+      SESSION_SECRET: STRONG_SECRET,
+      COOKIE_SECURE: 'TRUE',
+      LOG_LEVEL: 'Info',
+      OPENAPI_ENABLED: 'False',
+    });
+    expect(out.NODE_ENV).toBe('production');
+    expect(out.COOKIE_SECURE).toBe('true');
+    expect(out.LOG_LEVEL).toBe('info');
+    expect(out.OPENAPI_ENABLED).toBe('false');
+  });
+
   it('passes through unknown keys untouched', () => {
     const out = validateEnv({
       DATABASE_URL: DEV_URL,

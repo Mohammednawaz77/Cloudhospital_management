@@ -25,11 +25,18 @@ const WEAK_SECRET_MARKERS = [
 const emptyToUndefined = (val: unknown) =>
   typeof val === 'string' && val.trim() === '' ? undefined : val;
 
+// Render dashboard env values are often entered uppercase (PRODUCTION,
+// TRUE). Normalize enum-like values before validation so hosting UIs
+// don't crash the boot; validateEnv merges the normalized values back.
+const lowercase = (val: unknown) =>
+  typeof val === 'string' ? val.trim().toLowerCase() : val;
+
 const envSchema = z
   .object({
-    NODE_ENV: z
-      .enum(['development', 'test', 'production'])
-      .default('development'),
+    NODE_ENV: z.preprocess(
+      lowercase,
+      z.enum(['development', 'test', 'production']).default('development'),
+    ),
     DATABASE_URL: z
       .string()
       .min(1, 'DATABASE_URL is required')
@@ -43,18 +50,19 @@ const envSchema = z
     SESSION_COOKIE_NAME: z.string().default('ch_sid'),
     SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).default(30),
     SESSION_ROTATION_AFTER_MINUTES: z.coerce.number().int().min(1).default(360),
-    COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    COOKIE_SECURE: z.preprocess(lowercase, z.enum(['true', 'false']).optional()),
     BACKUP_PASSPHRASE: z.string().optional(),
     SEED_DEV_PASSWORD: z.string().optional(),
-    LOG_LEVEL: z
-      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-      .default('info'),
+    LOG_LEVEL: z.preprocess(
+      lowercase,
+      z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    ),
     SLOW_QUERY_MS: z.coerce.number().int().min(0).default(500),
     SENTRY_DSN: z.preprocess(emptyToUndefined, z.string().url().optional()),
     SENTRY_ENVIRONMENT: z.preprocess(emptyToUndefined, z.string().optional()),
     // Phase 4: OpenAPI document endpoint. Off unless explicitly 'true';
     // even then SUPER_ADMIN session required. Keep off in production.
-    OPENAPI_ENABLED: z.enum(['true', 'false']).optional(),
+    OPENAPI_ENABLED: z.preprocess(lowercase, z.enum(['true', 'false']).optional()),
   })
   .passthrough()
   .superRefine((env, ctx) => {
