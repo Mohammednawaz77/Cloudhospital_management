@@ -243,6 +243,7 @@ export function LaboratoryPage() {
   const [patientId, setPatientId] = useState('');
   const [selectedTests, setSelectedTests] = useState<string[]>([]);
   const [testSearch, setTestSearch] = useState('');
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
 
   const [newTest, setNewTest] = useState({ categoryId: '', code: '', name: '', sampleType: 'Blood', price: '', parameters: [newParam()] });
 
@@ -1217,21 +1218,50 @@ export function LaboratoryPage() {
                 )}
                 <div>
                   <input placeholder="Search tests..." value={testSearch} onChange={(e) => setTestSearch(e.target.value)} className="w-full md:w-96 px-3 py-2 rounded-lg border text-sm mb-3" />
-                  <div className="space-y-3 max-h-96 overflow-y-auto border border-slate-100 rounded-lg p-3">
-                    {Array.from(testsByCategory.entries()).map(([catId, arr]) => (
-                      <div key={catId}>
-                        <div className="text-xs font-bold text-medical-700 uppercase mb-1.5">{categories.find((c) => c.id === catId)?.name || 'Other'}</div>
-                        <div className="flex flex-wrap gap-2">
-                          {arr.map((t) => (
-                            <label key={t.id} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-200' : ''}`}>
-                              <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} />
-                              {t.name} ({t.code}) — {Number(t.price) > 0 ? `${currency}${t.price}` : 'Not priced'}
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                    {filteredTests.length === 0 && <div className="text-sm text-slate-400 py-2">No matching tests.</div>}
+                  <div className="space-y-2 max-h-96 overflow-y-auto border border-slate-100 rounded-lg p-3">
+                    {(() => {
+                      const entries = Array.from(testsByCategory.entries());
+                      if (entries.length === 0) return <div className="text-sm text-slate-400 py-2">No matching tests.</div>;
+                      return entries.map(([catId, arr]) => {
+                        const catName = categories.find((c) => c.id === catId)?.name || 'Other';
+                        const isExpanded = expandedCategories.has(catId);
+                        return (
+                          <div key={catId} className="rounded-lg border border-slate-200 bg-white">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCategories((prev) => {
+                                const next = new Set(prev);
+                                if (isExpanded) next.delete(catId); else next.add(catId);
+                                return next;
+                              })}
+                              className="w-full flex items-center justify-between px-3 py-2 text-left"
+                            >
+                              <span className="flex items-center gap-2 font-semibold text-sm text-slate-700">
+                                <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                                {catName}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-medical-50 text-medical-700 text-xs font-mono">
+                                {arr.length} test{arr.length === 1 ? '' : 's'}
+                              </span>
+                            </button>
+                            {isExpanded && (
+                              <div className="border-t border-slate-100 p-3 space-y-2">
+                                {arr.map((t) => (
+                                  <label key={t.id} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition-colors ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-300 ring-1 ring-medical-200' : 'border-slate-200 hover:bg-slate-50'}`}>
+                                    <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} className="h-4 w-4 text-medical-600 border-slate-300 rounded focus:ring-medical-500" />
+                                    <span className="font-medium text-slate-800">{t.name}</span>
+                                    <span className="font-mono text-[11px] text-slate-400">({t.code})</span>
+                                    <span className="ml-auto text-xs font-semibold text-slate-600">
+                                      {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
+                                    </span>
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
                 {selectedTestObjects.length > 0 && (
