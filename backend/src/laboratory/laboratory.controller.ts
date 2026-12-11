@@ -20,11 +20,25 @@ const updateCategorySchema = z.object({
   description: z.string().optional(),
 });
 
+const labTestParameterInputSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().min(1).max(120),
+  unit: z.string().max(40).nullish(),
+  referenceRange: z.string().max(120).nullish(),
+  normalMin: z.coerce.number().nullish(),
+  normalMax: z.coerce.number().nullish(),
+  displayOrder: z.coerce.number().int().min(0).optional(),
+});
+
 const updateTestSchema = z.object({
   name: z.string().min(2).max(150).optional(),
+  code: z.string().min(2).max(30).optional(),
+  categoryId: z.string().uuid().optional(),
+  description: z.string().max(2000).nullish(),
   price: z.coerce.number().min(0).optional(),
   sampleType: z.string().min(2).max(60).optional(),
   isActive: z.boolean().optional(),
+  parameters: z.array(labTestParameterInputSchema).min(1).max(100).optional(),
 });
 
 const createTestSchema = z.object({
@@ -36,13 +50,14 @@ const createTestSchema = z.object({
   description: z.string().optional(),
   parameters: z.array(
     z.object({
-      name: z.string().min(1),
-      unit: z.string().optional(),
-      referenceRange: z.string().optional(),
-      normalMin: z.coerce.number().optional(),
-      normalMax: z.coerce.number().optional(),
+      name: z.string().min(1).max(120),
+      unit: z.string().max(40).nullish(),
+      referenceRange: z.string().max(120).nullish(),
+      normalMin: z.coerce.number().nullish(),
+      normalMax: z.coerce.number().nullish(),
+      displayOrder: z.coerce.number().int().min(0).optional(),
     }),
-  ).min(1),
+  ).min(1).max(100),
 });
 
 const createOrderSchema = z.object({
@@ -51,6 +66,21 @@ const createOrderSchema = z.object({
   priority: z.enum(['ROUTINE', 'URGENT', 'STAT']).optional(),
   clinicalNote: z.string().optional(),
   testIds: z.array(z.string().uuid()).min(1),
+});
+
+const createWalkInOrderSchema = z.object({
+  firstName: z.string().min(1).max(80),
+  lastName: z.string().min(1).max(80),
+  ageYears: z.coerce.number().int().min(0).max(130).optional(),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  phone: z.string().min(5).max(30),
+  address: z.string().max(500).optional(),
+  clinicalNote: z.string().max(1000).optional(),
+  priority: z.enum(['ROUTINE', 'URGENT', 'STAT']).optional(),
+  testIds: z.array(z.string().uuid()).min(1),
+  paymentMethodCode: z.enum(['CASH', 'UPI']).nullish(),
+  paymentAmount: z.coerce.number().positive().optional(),
+  referenceNo: z.string().max(80).optional(),
 });
 
 const collectSampleSchema = z.object({
@@ -98,6 +128,12 @@ export class LaboratoryController {
   private assertLabStaff(actor: AuthenticatedUser) {
     const lab = actor.roles.includes('LAB_TECHNICIAN') || actor.roles.includes('LAB_ADMIN');
     if (!lab) throw new ForbiddenException('Only authorized laboratory staff can perform this operation');
+  }
+
+  private assertLabFinance(actor: AuthenticatedUser) {
+    if (!actor.roles.includes('LAB_ADMIN') && !actor.roles.includes('SUPER_ADMIN')) {
+      throw new ForbiddenException('Only laboratory administrators can view lab collections');
+    }
   }
 
   @Get('categories')
@@ -196,6 +232,32 @@ export class LaboratoryController {
     return this.labService.getFinanceSummary(from, to);
   }
 
+  @Get('finance/collections')
+  @RequirePermissions('lab:catalog_read')
+  async financeCollections(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.assertLabFinance(actor);
+    return this.labService.getCollectionsReport(from, to);
+  }
+
+  @Get('finance/collections.csv')
+  @RequirePermissions('lab:catalog_read')
+  async financeCollectionsCsv(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Res() res?: Response,
+  ) {
+    this.assertLabFinance(actor);
+    const csv = await this.labService.getCollectionsCsv(from, to);
+    res!.setHeader('Content-Type', 'text/csv');
+    res!.setHeader('Content-Disposition', 'attachment; filename="lab_collections.csv"');
+    res!.send(csv);
+  }
+
   @Get('finance/patient-wise')
   @RequirePermissions('billing:read')
   async financePatientWise(@Query('from') from?: string, @Query('to') to?: string) {
@@ -258,6 +320,17 @@ export class LaboratoryController {
   ) {
     this.assertLabStaff(actor);
     return this.labService.createOrder(body, actor.id, req.ip);
+  }
+
+  @Post('walk-in-orders')
+  @RequirePermissions('lab:order_create')
+  async createWalkInOrder(
+    @Body(new ZodValidationPipe(createWalkInOrderSchema)) body: z.infer<typeof createWalkInOrderSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    this.assertLabStaff(actor);
+    return this.labService.createWalkInOrder(body, actor.id, req.ip);
   }
 
   @Post('samples')
@@ -354,6 +427,8 @@ registerOpenApiRoute({ method: 'get', path: '/laboratory/orders/counts', summary
 registerOpenApiRoute({ method: 'get', path: '/laboratory/worklist', summary: 'Lab worklist', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'get', path: '/laboratory/orders/:id', summary: 'Lab order detail (PHI-audited)', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/summary', summary: 'Lab finance summary', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/collections', summary: 'Lab collections by payment method (Cash/UPI)', tags: ['Laboratory'] });
+registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/collections.csv', summary: 'Lab collections ledger (CSV)', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/patient-wise', summary: 'Lab finance by patient', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/patient-wise.csv', summary: 'Lab finance by patient (CSV)', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/orders.csv', summary: 'Lab orders finance (CSV)', tags: ['Laboratory'] });
@@ -361,6 +436,7 @@ registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/test-wise.csv',
 registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/invoices.csv', summary: 'Lab invoices (CSV)', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'patch', path: '/laboratory/orders/:id/cancel', summary: 'Cancel lab order', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/orders', summary: 'Create lab order', tags: ['Laboratory'], requestSchema: createOrderSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/walk-in-orders', summary: 'Create walk-in lab order with manual customer details', tags: ['Laboratory'], requestSchema: createWalkInOrderSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/samples', summary: 'Collect sample', tags: ['Laboratory'], requestSchema: collectSampleSchema });
 registerOpenApiRoute({ method: 'patch', path: '/laboratory/samples/:id/status', summary: 'Update sample status', tags: ['Laboratory'], requestSchema: sampleStatusSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/results', summary: 'Enter result for an order item (new version)', tags: ['Laboratory'], requestSchema: enterResultSchema });

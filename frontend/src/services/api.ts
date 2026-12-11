@@ -24,11 +24,66 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : null;
 }
 
-export async function apiFetch<T>(
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+let sessionRefreshPromise: Promise<boolean> | null = null;
+
+export function refreshSession(): Promise<boolean> {
+  if (sessionRefreshPromise) return sessionRefreshPromise;
+  sessionRefreshPromise = (async () => {
+    try {
+      const res = await fetch(apiUrl('/auth/me'), { credentials: 'include' });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      const token = getCookie('ch_csrf') || data?.csrfToken || null;
+      if (token) setCsrfToken(token);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      sessionRefreshPromise = null;
+    }
+  })();
+  return sessionRefreshPromise;
+}
+
+function isAuthPath(path: string): boolean {
+  return path.startsWith('/auth/');
+}
+
+// Idempotency-Key reuse: callers pass a logical scope (e.g. one payment
+// attempt for one invoice). The same key is re-sent on retries of that
+// logical operation so the backend interceptor can de-duplicate; the key
+// is dropped after a successful response so the next deliberate operation
+// gets a fresh key. Scopes should encode the payload identity (invoice,
+// amount, ...) so a changed payload maps to a new scope/key instead of a
+// misleading 409.
+const idempotencyKeys = new Map<string, string>();
+
+function idempotencyKeyFor(scope: string): string {
+  const existing = idempotencyKeys.get(scope);
+  if (existing) return existing;
+  const key =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  idempotencyKeys.set(scope, key);
+  return key;
+}
+
+export function clearIdempotencyKey(scope: string): void {
+  idempotencyKeys.delete(scope);
+}
+
+async function performFetch<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit,
+  isRetry: boolean,
+  idempotencyScope?: string,
 ): Promise<T> {
-  const url = `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+  const url = apiUrl(path);
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -38,6 +93,9 @@ export async function apiFetch<T>(
     const csrf = inMemoryCsrfToken || getCookie('ch_csrf');
     if (csrf && !headers.has('X-CSRF-Token')) {
       headers.set('X-CSRF-Token', csrf);
+    }
+    if (idempotencyScope && !headers.has('Idempotency-Key')) {
+      headers.set('Idempotency-Key', idempotencyKeyFor(idempotencyScope));
     }
   }
 
@@ -63,8 +121,30 @@ export async function apiFetch<T>(
       (typeof errObj.message === 'string' && errObj.message) ||
       (Array.isArray(errObj.message) && errObj.message.join(', ')) ||
       `Request failed with status ${res.status}`;
+
+    const looksLikeCsrf =
+      msg.toLowerCase().includes('csrf');
+    const sessionFailure =
+      res.status === 401 || (res.status === 403 && looksLikeCsrf);
+
+    if (!isRetry && !isAuthPath(path) && sessionFailure) {
+      const refreshed = await refreshSession();
+      if (refreshed) {
+        return performFetch<T>(path, options, true, idempotencyScope);
+      }
+    }
+
     throw new ApiError(msg, res.status, errObj);
   }
 
+  if (idempotencyScope) clearIdempotencyKey(idempotencyScope);
   return data as T;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  idempotencyScope?: string,
+): Promise<T> {
+  return performFetch<T>(path, options, false, idempotencyScope);
 }

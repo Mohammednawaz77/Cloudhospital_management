@@ -6,10 +6,12 @@ import {
   BedDouble,
   Building2,
   Calendar,
+  ChevronDown,
   ClipboardList,
   CreditCard,
   FileText,
   FlaskConical,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -17,6 +19,7 @@ import {
   Pill,
   Search,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Stethoscope,
   Truck,
@@ -29,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ConfirmDialog } from '../components/ui/Dialog';
+import { BreakGlassDialog, canUseBreakGlass } from '../components/ui/BreakGlassDialog';
 import { CommandPalette } from '../components/ui/CommandPalette';
 import { ToastProvider } from '../components/ui/Toast';
 
@@ -110,8 +114,10 @@ export function AppLayout() {
   );
 
   const [showLogout, setShowLogout] = useState(false);
+  const [showBreakGlass, setShowBreakGlass] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -137,7 +143,7 @@ export function AppLayout() {
 
   return (
     <ToastProvider>
-    <div className="min-h-screen flex bg-slate-50 print:block print:min-h-0 print:bg-white">
+    <div className="h-dvh overflow-hidden flex bg-[#EEF5F5] print:block print:h-auto print:overflow-visible print:bg-white">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -148,13 +154,13 @@ export function AppLayout() {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-30 w-64 bg-navy-900 text-slate-100 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 print:hidden ${
+        className={`fixed inset-y-0 left-0 z-30 h-dvh w-64 bg-gradient-to-b from-navy-900 via-[#0C3B36] to-medical-900 text-slate-100 flex flex-col shadow-2xl shadow-medical-900/20 transition-transform duration-200 lg:static lg:h-full lg:translate-x-0 print:hidden ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="h-16 px-4 flex items-center justify-between border-b border-navy-700">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-medical-500 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-medical-400 to-medical-600 flex items-center justify-center shrink-0 shadow-lg shadow-medical-900/40 ring-1 ring-white/20">
               <Building2 className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
@@ -185,10 +191,10 @@ export function AppLayout() {
                 end={item.to === '/'}
                 onClick={() => setSidebarOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                     isActive
-                      ? 'bg-medical-500 text-white shadow-sm'
-                      : 'text-slate-300 hover:bg-navy-800 hover:text-white'
+                      ? 'bg-gradient-to-r from-medical-500 to-medical-600 text-white shadow-lg shadow-medical-900/30 ring-1 ring-white/15'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`
                 }
               >
@@ -199,30 +205,62 @@ export function AppLayout() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-navy-700 bg-navy-800/50">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white truncate">
-                {user?.fullName}
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {user?.roles.join(', ')}
-              </div>
+        <div
+          className="relative p-3 border-t border-white/10 bg-black/20"
+          onMouseEnter={() => setAccountOpen(true)}
+          onMouseLeave={() => setAccountOpen(false)}
+        >
+          {accountOpen && (
+            <div className="absolute inset-x-3 bottom-full mb-2 rounded-2xl bg-white p-1.5 shadow-2xl shadow-slate-900/25 border border-slate-200 text-slate-700">
+              <NavLink
+                to="/change-password"
+                onClick={() => setAccountOpen(false)}
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-medical-50 hover:text-medical-700"
+              >
+                <KeyRound className="w-4 h-4" />
+                Change Password
+              </NavLink>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountOpen(false);
+                  setShowLogout(true);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+              >
+                <LogOut className="w-4 h-4" />
+                Logout
+              </button>
             </div>
-            <button
-              onClick={() => setShowLogout(true)}
-              title="Sign out"
-              className="p-2 rounded-lg text-slate-300 hover:bg-navy-700 hover:text-white transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={accountOpen}
+            title="Account"
+            onClick={() => setAccountOpen((v) => !v)}
+            className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-medical-400"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-medical-400 to-sky-500 text-xs font-bold text-white shadow ring-1 ring-white/25">
+              {(user?.fullName || 'U')
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((part) => part[0])
+                .join('')}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-semibold text-white">{user?.fullName}</span>
+              <span className="block truncate text-[11px] text-slate-300">{user?.roles.join(', ')}</span>
+            </span>
+            <ChevronDown className={`h-4 w-4 shrink-0 text-slate-300 transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
+          </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 print:block">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between shrink-0 print:hidden">
+      <div className="flex-1 flex h-full min-h-0 flex-col min-w-0 print:block print:h-auto">
+        <header className="h-16 bg-white/85 backdrop-blur border-b border-slate-200/80 shadow-[0_1px_12px_rgba(15,118,110,0.06)] px-4 lg:px-6 flex items-center justify-between shrink-0 print:hidden">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -257,6 +295,17 @@ export function AppLayout() {
           </div>
 
           <div className="flex items-center gap-3 text-xs">
+            {canUseBreakGlass(user?.roles) && (
+              <button
+                type="button"
+                onClick={() => setShowBreakGlass(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                title="Audited 15-minute emergency access to one patient record"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Emergency Access</span>
+              </button>
+            )}
             <NavLink
               to="/change-password"
               className="text-slate-500 hover:text-medical-600 font-medium"
@@ -269,8 +318,10 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto print:p-0 print:overflow-visible">
-          <Outlet />
+        <main className="flex-1 min-h-0 p-4 lg:p-6 overflow-y-auto bg-[linear-gradient(180deg,#F8FAFA_0%,#EEF5F5_100%)] print:p-0 print:overflow-visible print:bg-white">
+          <div className="mx-auto w-full max-w-[1600px] print:max-w-none">
+            <Outlet />
+          </div>
         </main>
       </div>
 
@@ -286,6 +337,8 @@ export function AppLayout() {
         busy={loggingOut}
         onConfirm={handleLogout}
       />
+
+      <BreakGlassDialog open={showBreakGlass} onOpenChange={setShowBreakGlass} />
 
       <CommandPalette
         open={paletteOpen}

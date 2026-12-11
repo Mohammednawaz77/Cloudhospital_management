@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, Lock, User, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Building2, Lock, User, AlertCircle, CheckCircle2, ShieldCheck, KeyRound } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/api';
 
 export function LoginPage() {
-  const { user, hospital, login } = useAuth();
+  const { user, hospital, login, verifyTotp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const loggedOut = (location.state as { loggedOut?: boolean } | null)?.loggedOut;
@@ -14,6 +14,8 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [totpChallenge, setTotpChallenge] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState('');
 
   if (user) {
     return <Navigate to="/" replace />;
@@ -24,7 +26,17 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(username, password, rememberMe);
+      if (totpChallenge) {
+        await verifyTotp(totpChallenge, totpCode.trim(), rememberMe);
+        navigate('/', { replace: true });
+        return;
+      }
+      const result = await login(username, password, rememberMe);
+      if (result.requiresTotp) {
+        setTotpChallenge(result.totpChallenge);
+        setTotpCode('');
+        return;
+      }
       navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -38,9 +50,11 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-navy-900 via-navy-800 to-medical-700 p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="bg-navy-900 px-8 py-7 text-white">
+    <div className="relative min-h-screen overflow-hidden flex items-center justify-center bg-gradient-to-br from-navy-900 via-[#0B3B36] to-medical-700 p-4">
+      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-medical-400/25 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-sky-400/20 blur-3xl" />
+      <div className="relative w-full max-w-md bg-white/95 backdrop-blur rounded-3xl shadow-2xl shadow-slate-950/30 border border-white/50 ring-1 ring-white/40 overflow-hidden">
+        <div className="bg-gradient-to-r from-navy-900 via-[#0C3B36] to-medical-800 px-8 py-7 text-white">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-medical-500 flex items-center justify-center shadow-lg">
               <Building2 className="w-6 h-6 text-white" />
@@ -59,10 +73,12 @@ export function LoginPage() {
         <form onSubmit={handleSubmit} className="p-8 space-y-5">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
-              Staff Sign In
+              {totpChallenge ? 'Two-Factor Verification' : 'Staff Sign In'}
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Enter your assigned hospital credentials to continue.
+              {totpChallenge
+                ? 'Enter the 6-digit code from your authenticator app to finish signing in.'
+                : 'Enter your assigned hospital credentials to continue.'}
             </p>
           </div>
 
@@ -80,57 +96,111 @@ export function LoginPage() {
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="username"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Username
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                id="username"
-                type="text"
-                required
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. admin01"
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
-              />
+          {totpChallenge ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="totpCode"
+                className="block text-sm font-medium text-slate-700"
+              >
+                Verification Code
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="totpCode"
+                  type="text"
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="• • • • • •"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm tracking-[0.3em] focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+                />
+              </div>
+              <p className="flex items-center gap-1.5 text-xs text-slate-400 pt-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-medical-600" />
+                This account has two-factor authentication enabled.
+              </p>
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="username"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Username
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="username"
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="e.g. admin01"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+                  />
+                </div>
+              </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
-              />
-            </div>
-          </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="password"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-lg bg-medical-600 hover:bg-medical-700 disabled:opacity-60 text-white font-semibold text-sm transition-colors shadow-sm"
+            disabled={submitting || (totpChallenge ? totpCode.length !== 6 : false)}
+            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-medical-600 to-medical-500 hover:from-medical-700 hover:to-medical-600 disabled:opacity-60 text-white font-semibold text-sm transition-all shadow-lg shadow-medical-600/25"
           >
-            {submitting ? 'Signing in...' : 'Sign In'}
+            {submitting
+              ? totpChallenge
+                ? 'Verifying...'
+                : 'Signing in...'
+              : totpChallenge
+                ? 'Verify & Sign In'
+                : 'Sign In'}
           </button>
+
+          {totpChallenge && (
+            <button
+              type="button"
+              onClick={() => {
+                setTotpChallenge(null);
+                setTotpCode('');
+                setError(null);
+                setPassword('');
+              }}
+              className="w-full text-center text-xs text-slate-500 hover:text-medical-600 font-medium"
+            >
+              Back to sign in
+            </button>
+          )}
 
           <label className="flex items-center gap-2 text-sm text-slate-600 select-none">
             <input

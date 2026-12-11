@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PdfService } from '../common/pdf/pdf.service';
 import { generateCode, nextCode } from '../common/utils/code-generator';
-import { istDayBounds } from '../common/utils/hospital-date';
+import { istDayBounds, istDayBoundsInclusive } from '../common/utils/hospital-date';
 import { assertDoctorRecordAccess } from '../common/utils/doctor-access';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
@@ -15,6 +15,29 @@ export class LaboratoryService {
     private readonly audit: AuditService,
     private readonly pdf: PdfService,
   ) {}
+
+  private toPaise(val: number | string | { toString(): string }): number {
+    return Math.round(Number(val.toString()) * 100);
+  }
+
+  private fromPaise(paise: number): number {
+    return Math.round(paise) / 100;
+  }
+
+  private parseIstRange(from?: string, to?: string): { start?: Date; end?: Date } {
+    const result: { start?: Date; end?: Date } = {};
+    if (from) {
+      const parsed = new Date(from);
+      if (Number.isNaN(parsed.getTime())) throw new BadRequestException('Invalid from date');
+      result.start = istDayBoundsInclusive(parsed).start;
+    }
+    if (to) {
+      const parsed = new Date(to);
+      if (Number.isNaN(parsed.getTime())) throw new BadRequestException('Invalid to date');
+      result.end = istDayBoundsInclusive(parsed).end;
+    }
+    return result;
+  }
 
   async listCategories() {
     return this.prisma.labCategory.findMany({ orderBy: { name: 'asc' } });
@@ -39,20 +62,125 @@ export class LaboratoryService {
 
   async updateTest(
     id: string,
-    input: { name?: string; price?: number; sampleType?: string; isActive?: boolean },
+    input: {
+      name?: string;
+      code?: string;
+      categoryId?: string;
+      description?: string | null;
+      price?: number;
+      sampleType?: string;
+      isActive?: boolean;
+      parameters?: Array<{
+        id?: string;
+        name: string;
+        unit?: string | null;
+        referenceRange?: string | null;
+        normalMin?: number | null;
+        normalMax?: number | null;
+        displayOrder?: number;
+      }>;
+    },
     actorId?: string,
   ) {
-    const before = await this.prisma.labTest.findUnique({ where: { id } });
-    if (!before) throw new NotFoundException('Lab test not found');
-    const updated = await this.prisma.labTest.update({
+    const before = await this.prisma.labTest.findUnique({
       where: { id },
-      data: {
-        name: input.name,
-        price: input.price,
-        sampleType: input.sampleType,
-        isActive: input.isActive,
+      include: {
+        parameters: {
+          include: { _count: { select: { resultParameters: true } } },
+        },
       },
     });
+    if (!before) throw new NotFoundException('Lab test not found');
+
+    if (input.categoryId) {
+      const category = await this.prisma.labCategory.findUnique({ where: { id: input.categoryId } });
+      if (!category) throw new BadRequestException('Category not found');
+    }
+
+    const referencedIds = new Set(
+      before.parameters.filter((p) => p._count.resultParameters > 0).map((p) => p.id),
+    );
+
+    if (input.parameters) {
+      const existingIds = new Set(before.parameters.map((p) => p.id));
+      const incomingIds = input.parameters.filter((p) => p.id).map((p) => p.id as string);
+      if (incomingIds.some((pid) => !existingIds.has(pid))) {
+        throw new BadRequestException('Parameter does not belong to this test');
+      }
+      if (incomingIds.length !== new Set(incomingIds).size) {
+        throw new BadRequestException('Duplicate parameter in list');
+      }
+      const removedReferenced = [...referencedIds].filter((pid) => !incomingIds.includes(pid));
+      if (removedReferenced.length > 0) {
+        throw new BadRequestException(
+          'Cannot remove parameters that already have recorded results. Deactivate the test instead if it should no longer be used.',
+        );
+      }
+    }
+
+    const paramData = (p: NonNullable<typeof input.parameters>[number], idx: number) => ({
+      name: p.name.trim(),
+      unit: p.unit?.trim() || null,
+      referenceRange: p.referenceRange?.trim() || null,
+      normalMin: p.normalMin ?? null,
+      normalMax: p.normalMax ?? null,
+      displayOrder: p.displayOrder ?? idx + 1,
+    });
+
+    let updated: Awaited<ReturnType<typeof this.prisma.labTest.findUniqueOrThrow>>;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        await tx.labTest.update({
+          where: { id },
+          data: {
+            name: input.name?.trim(),
+            code: input.code?.trim().toUpperCase(),
+            categoryId: input.categoryId,
+            description:
+              input.description === undefined ? undefined : input.description?.trim() || null,
+            price: input.price,
+            sampleType: input.sampleType,
+            isActive: input.isActive,
+          },
+        });
+
+        if (input.parameters) {
+          if (referencedIds.size === 0) {
+            await tx.labTestParameter.deleteMany({ where: { labTestId: id } });
+            await tx.labTestParameter.createMany({
+              data: input.parameters.map((p, idx) => ({ labTestId: id, ...paramData(p, idx) })),
+            });
+          } else {
+            const keepIds = new Set(input.parameters.filter((p) => p.id).map((p) => p.id as string));
+            const toDelete = before.parameters.filter((p) => !keepIds.has(p.id)).map((p) => p.id);
+            if (toDelete.length > 0) {
+              await tx.labTestParameter.deleteMany({ where: { id: { in: toDelete } } });
+            }
+            for (const [idx, p] of input.parameters.entries()) {
+              if (p.id) {
+                await tx.labTestParameter.update({ where: { id: p.id }, data: paramData(p, idx) });
+              } else {
+                await tx.labTestParameter.create({ data: { labTestId: id, ...paramData(p, idx) } });
+              }
+            }
+          }
+        }
+
+        return tx.labTest.findUniqueOrThrow({
+          where: { id },
+          include: { parameters: { orderBy: { displayOrder: 'asc' } }, category: true },
+        });
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        throw new ConflictException('A lab test with this code already exists');
+      }
+      if (err?.code === 'P2003') {
+        throw new BadRequestException('Category not found');
+      }
+      throw err;
+    }
+
     if (actorId && input.price !== undefined && input.price !== Number(before.price)) {
       await this.audit.log({
         userId: actorId,
@@ -62,11 +190,30 @@ export class LaboratoryService {
         metadata: { oldPrice: Number(before.price), newPrice: input.price },
       });
     }
+    if (
+      actorId &&
+      (input.code !== undefined || input.categoryId !== undefined || input.parameters !== undefined)
+    ) {
+      await this.audit.log({
+        userId: actorId,
+        action: 'LAB_TEST_UPDATED',
+        entityType: 'lab_test',
+        entityId: id,
+        metadata: {
+          ...(input.code !== undefined ? { code: input.code.trim().toUpperCase() } : {}),
+          ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+          ...(input.parameters !== undefined ? { parameterCount: input.parameters.length } : {}),
+        },
+      });
+    }
     return updated;
   }
 
   async listTests(search?: string) {
-    const where: Prisma.LabTestWhereInput = { isActive: true };
+    // Return active AND inactive tests: the catalogue manager needs to see
+    // (and reactivate) inactive tests; the order-creation picker filters
+    // isActive client-side.
+    const where: Prisma.LabTestWhereInput = {};
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
@@ -92,7 +239,7 @@ export class LaboratoryService {
       sampleType: string;
       price: number;
       description?: string;
-      parameters: Array<{ name: string; unit?: string; referenceRange?: string; normalMin?: number; normalMax?: number }>;
+      parameters: Array<{ name: string; unit?: string | null; referenceRange?: string | null; normalMin?: number | null; normalMax?: number | null; displayOrder?: number }>;
     },
     actorId: string,
   ) {
@@ -111,7 +258,7 @@ export class LaboratoryService {
             referenceRange: p.referenceRange || null,
             normalMin: p.normalMin ?? null,
             normalMax: p.normalMax ?? null,
-            displayOrder: idx + 1,
+            displayOrder: p.displayOrder ?? idx + 1,
           })),
         },
       },
@@ -156,7 +303,7 @@ export class LaboratoryService {
         orderNumber: true,
         status: true,
         orderedAt: true,
-        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true } },
+        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, phone: true, address: true } },
         items: {
           select: { id: true, status: true, labTest: { select: { name: true, code: true } } },
         },
@@ -189,7 +336,7 @@ export class LaboratoryService {
     const order = await this.prisma.labOrder.findUnique({
       where: { id },
       include: {
-        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, gender: true, ageYears: true } },
+        patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, gender: true, ageYears: true, phone: true, address: true } },
         samples: true,
         items: {
           include: {
@@ -241,6 +388,198 @@ export class LaboratoryService {
       this.listOrderCounts(actor),
     ]);
     return { orders, counts };
+  }
+
+  async getCollectionsReport(from?: string, to?: string) {
+    const { start, end } = this.parseIstRange(from, to);
+    const paidRange: Prisma.DateTimeFilter | undefined =
+      start || end
+        ? {
+            ...(start ? { gte: start } : {}),
+            ...(end ? { lte: end } : {}),
+          }
+        : undefined;
+    const issuedRange: Prisma.DateTimeFilter | undefined =
+      start || end
+        ? {
+            ...(start ? { gte: start } : {}),
+            ...(end ? { lte: end } : {}),
+          }
+        : undefined;
+
+    const [payments, refunds, invoices] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: {
+          invoice: { invoiceType: 'LAB' },
+          ...(paidRange ? { paidAt: paidRange } : {}),
+        },
+        orderBy: { paidAt: 'desc' },
+        take: 1000,
+        include: {
+          paymentMethod: { select: { code: true, name: true } },
+          invoice: {
+            select: {
+              invoiceNumber: true,
+              patient: {
+                select: { patientCode: true, firstName: true, lastName: true, phone: true, address: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.refund.findMany({
+        where: {
+          invoice: { invoiceType: 'LAB' },
+          ...(paidRange ? { refundedAt: paidRange } : {}),
+        },
+        orderBy: { refundedAt: 'desc' },
+        take: 500,
+        include: {
+          invoice: {
+            select: {
+              invoiceNumber: true,
+              patient: {
+                select: { patientCode: true, firstName: true, lastName: true, phone: true, address: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.invoice.findMany({
+        where: {
+          invoiceType: 'LAB',
+          status: { not: 'VOID' },
+          ...(issuedRange ? { issuedAt: issuedRange } : {}),
+        },
+        select: { totalAmount: true, paidAmount: true },
+      }),
+    ]);
+
+    const userIds = Array.from(
+      new Set([
+        ...payments.map((p) => p.receivedById),
+        ...refunds.map((r) => r.approvedById),
+      ]),
+    );
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, username: true, fullName: true },
+        })
+      : [];
+    const userName = new Map(users.map((u) => [u.id, u.fullName || u.username]));
+
+    const byMethod = new Map<string, { code: string; name: string; amount: number; count: number }>();
+    for (const p of payments) {
+      const code = p.paymentMethod?.code || 'OTHER';
+      const name = p.paymentMethod?.name || code;
+      const current = byMethod.get(code) || { code, name, amount: 0, count: 0 };
+      current.amount += Number(p.amount);
+      current.count += 1;
+      byMethod.set(code, current);
+    }
+
+    const grossPaise = payments.reduce((sum, p) => sum + this.toPaise(p.amount), 0);
+    const refundPaise = refunds.reduce((sum, r) => sum + this.toPaise(r.amount), 0);
+    const billedPaise = invoices.reduce((sum, i) => sum + this.toPaise(i.totalAmount), 0);
+    const invoicePaidPaise = invoices.reduce((sum, i) => sum + this.toPaise(i.paidAmount), 0);
+
+    const paymentLedger = payments.map((p) => ({
+      id: p.id,
+      kind: 'PAYMENT',
+      date: p.paidAt,
+      receiptNumber: p.receiptNumber,
+      invoiceNumber: p.invoice.invoiceNumber,
+      patientCode: p.invoice.patient.patientCode,
+      patientName: `${p.invoice.patient.firstName} ${p.invoice.patient.lastName}`.trim(),
+      phone: p.invoice.patient.phone || '',
+      isWalkIn: Boolean(p.invoice.patient.address?.startsWith('WALKIN_LAB')),
+      methodCode: p.paymentMethod?.code || 'OTHER',
+      methodName: p.paymentMethod?.name || 'Other',
+      amount: Number(p.amount),
+      referenceNo: p.referenceNo || '',
+      receivedById: p.receivedById,
+      receivedByName: userName.get(p.receivedById) || '',
+    }));
+
+    const refundLedger = refunds.map((r) => ({
+      id: r.id,
+      kind: 'REFUND',
+      date: r.refundedAt,
+      receiptNumber: r.refundNumber,
+      invoiceNumber: r.invoice.invoiceNumber,
+      patientCode: r.invoice.patient.patientCode,
+      patientName: `${r.invoice.patient.firstName} ${r.invoice.patient.lastName}`.trim(),
+      phone: r.invoice.patient.phone || '',
+      isWalkIn: Boolean(r.invoice.patient.address?.startsWith('WALKIN_LAB')),
+      methodCode: 'REFUND',
+      methodName: 'Refund',
+      amount: -Number(r.amount),
+      referenceNo: r.reason || '',
+      receivedById: r.approvedById,
+      receivedByName: userName.get(r.approvedById) || '',
+    }));
+
+    const ledger = [...paymentLedger, ...refundLedger].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
+
+    return {
+      from: from || null,
+      to: to || null,
+      totals: {
+        billed: this.fromPaise(billedPaise),
+        outstanding: this.fromPaise(Math.max(0, billedPaise - invoicePaidPaise)),
+        grossCollected: this.fromPaise(grossPaise),
+        cash: this.fromPaise(this.toPaise(byMethod.get('CASH')?.amount || 0)),
+        upi: this.fromPaise(this.toPaise(byMethod.get('UPI')?.amount || 0)),
+        other: this.fromPaise(
+          Array.from(byMethod.values())
+            .filter((m) => m.code !== 'CASH' && m.code !== 'UPI')
+            .reduce((sum, m) => sum + this.toPaise(m.amount), 0),
+        ),
+        refunds: this.fromPaise(refundPaise),
+        netCollected: this.fromPaise(grossPaise - refundPaise),
+      },
+      byMethod: Array.from(byMethod.values()).sort((a, b) => b.amount - a.amount),
+      payments: paymentLedger,
+      refunds: refundLedger,
+      ledger,
+    };
+  }
+
+  async getCollectionsCsv(from?: string, to?: string) {
+    const report = await this.getCollectionsReport(from, to);
+    const esc = (v: unknown) => {
+      const s = String(v ?? '').replaceAll('"', '""');
+      return `"${s}"`;
+    };
+    const lines = [
+      ['Date', 'Type', 'Receipt/Refund No', 'Invoice', 'Patient Code', 'Patient Name', 'Phone', 'Walk-in', 'Method', 'Amount', 'Reference/Reason', 'Received By']
+        .map(esc)
+        .join(','),
+    ];
+    for (const row of report.ledger) {
+      lines.push(
+        [
+          new Date(row.date).toISOString(),
+          row.kind,
+          row.receiptNumber,
+          row.invoiceNumber,
+          row.patientCode,
+          row.patientName,
+          row.phone,
+          row.isWalkIn ? 'Yes' : 'No',
+          row.methodName,
+          row.amount.toFixed(2),
+          row.referenceNo,
+          row.receivedByName || row.receivedById,
+        ]
+          .map(esc)
+          .join(','),
+      );
+    }
+    return lines.join('\n');
   }
 
   async getFinanceSummary(from?: string, to?: string) {
@@ -449,6 +788,156 @@ export class LaboratoryService {
       ipAddress,
     });
     return order;
+  }
+
+  async createWalkInOrder(
+    input: {
+      firstName: string;
+      lastName: string;
+      ageYears?: number;
+      gender: string;
+      phone: string;
+      address?: string;
+      clinicalNote?: string;
+      priority?: string;
+      testIds: string[];
+      paymentMethodCode?: 'CASH' | 'UPI' | null;
+      paymentAmount?: number;
+      referenceNo?: string;
+    },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const uniqueTestIds = Array.from(new Set(input.testIds));
+    if (uniqueTestIds.length === 0) throw new BadRequestException('Select at least one lab test');
+    const tests = await this.prisma.labTest.findMany({ where: { id: { in: uniqueTestIds } } });
+    if (tests.length !== uniqueTestIds.length) {
+      throw new BadRequestException('One or more selected lab tests are invalid');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const patientCode = await nextCode(tx, 'PAT');
+      const cleanAddress = input.address?.trim();
+      const patient = await tx.patient.create({
+        data: {
+          patientCode,
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          gender: input.gender,
+          ageYears: input.ageYears ?? null,
+          phone: input.phone.trim(),
+          address: cleanAddress ? `WALKIN_LAB • ${cleanAddress}` : 'WALKIN_LAB',
+          medicalHistory: 'Walk-in lab customer (no hospital registration)',
+        },
+      });
+
+      const order = await tx.labOrder.create({
+        data: {
+          orderNumber: await nextCode(tx, 'LAB'),
+          patientId: patient.id,
+          orderedById: actorId,
+          priority: input.priority || 'ROUTINE',
+          status: 'ORDERED',
+          clinicalNote: input.clinicalNote?.trim() || null,
+          items: {
+            create: tests.map((t) => ({
+              labTestId: t.id,
+              price: t.price,
+              status: 'PENDING',
+            })),
+          },
+        },
+        include: { items: { include: { labTest: true } }, patient: true },
+      });
+
+      const subtotalPaise = tests.reduce((sum, t) => sum + this.toPaise(t.price), 0);
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: generateCode('INV'),
+          patientId: patient.id,
+          invoiceType: 'LAB',
+          subtotal: this.fromPaise(subtotalPaise),
+          discount: 0,
+          taxAmount: 0,
+          totalAmount: this.fromPaise(subtotalPaise),
+          paidAmount: 0,
+          status: 'ISSUED',
+          issuedById: actorId,
+          items: {
+            create: tests.map((t) => ({
+              description: `Lab Test: ${t.name} (${t.code})`,
+              itemType: 'LAB',
+              quantity: 1,
+              unitPrice: this.fromPaise(this.toPaise(t.price)),
+              lineTotal: this.fromPaise(this.toPaise(t.price)),
+            })),
+          },
+        },
+        include: { patient: true, items: true },
+      });
+
+      let payment = null as null | {
+        id: string;
+        receiptNumber: string;
+        amount: unknown;
+        paymentMethodId: string;
+      };
+      if (input.paymentMethodCode) {
+        const method = await tx.paymentMethod.findFirst({
+          where: { code: input.paymentMethodCode, isActive: true },
+        });
+        if (!method) throw new BadRequestException('Selected payment method is not available');
+        const amountPaise =
+          input.paymentAmount !== undefined && input.paymentAmount !== null
+            ? this.toPaise(input.paymentAmount)
+            : subtotalPaise;
+        if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
+        if (amountPaise > subtotalPaise) {
+          throw new BadRequestException('Payment cannot exceed the lab bill amount');
+        }
+        payment = await tx.payment.create({
+          data: {
+            receiptNumber: generateCode('RCP'),
+            invoiceId: invoice.id,
+            paymentMethodId: method.id,
+            amount: this.fromPaise(amountPaise),
+            referenceNo: input.referenceNo?.trim() || null,
+            receivedById: actorId,
+            notes: 'Walk-in lab payment',
+          },
+        });
+        await tx.invoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: this.fromPaise(amountPaise),
+            status: amountPaise >= subtotalPaise ? 'PAID' : 'PARTIAL',
+            version: { increment: 1 },
+          },
+        });
+      }
+
+      return { patient, order, invoice, payment };
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'LAB_ORDER_CREATED',
+      entityType: 'lab_order',
+      entityId: result.order.id,
+      ipAddress,
+      metadata: { walkIn: true, patientCode: result.patient.patientCode },
+    });
+    if (result.payment) {
+      await this.audit.log({
+        userId: actorId,
+        action: 'PAYMENT_RECORDED',
+        entityType: 'payment',
+        entityId: result.payment.id,
+        ipAddress,
+        metadata: { walkIn: true, invoiceId: result.invoice.id },
+      });
+    }
+    return result;
   }
 
   async cancelOrder(orderId: string, actorId: string, ipAddress?: string) {

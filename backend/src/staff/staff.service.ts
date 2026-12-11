@@ -226,7 +226,7 @@ export class StaffService {
     });
 
     void this.audit
-      .log({ userId: actorId, action: 'DOCTOR_CREATED', entityType: 'doctor', entityId: doc.id })
+      .log({ userId: actorId, action: 'DOCTOR_CREATED', entityType: 'doctor', entityId: doc.id, ipAddress })
       .catch(() => undefined);
 
     return doc;

@@ -21,8 +21,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <DialogPrimitive.Content
           aria-describedby={description ? undefined : undefined}
           className={`fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] ${
-            wide ? 'max-w-lg' : 'max-w-md'
-          } max-h-[90vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-xl border border-slate-200 print:hidden`}
+            wide ? 'max-w-5xl' : 'max-w-md'
+          } max-h-[90vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 print:hidden`}
         >
           <div className="flex items-start justify-between gap-4 mb-4">
             <div className="min-w-0">

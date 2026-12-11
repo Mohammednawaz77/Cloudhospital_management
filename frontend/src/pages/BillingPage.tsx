@@ -26,7 +26,7 @@ export function BillingPage() {
   const [patients, setPatients] = useState<Array<{ id: string; patientCode: string; firstName: string; lastName: string }>>([]);
   const [methods, setMethods] = useState<Array<{ id: string; name: string }>>([]);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ patientId: '', invoiceType: 'OPD', description: 'OPD Consultation Fee', unitPrice: '500', discount: '0' });
+  const [form, setForm] = useState({ patientId: '', invoiceType: 'OPD', description: 'OPD Consultation Fee', quantity: '1', unitPrice: '500', discount: '0' });
   const [error, setError] = useState<string | null>(null);
   // Phase 5: money actions in a dialog (was window.prompt x4). Same API
   // payloads as before; pay still uses the first configured method.
@@ -68,9 +68,9 @@ export function BillingPage() {
           patientId: form.patientId,
           invoiceType: form.invoiceType,
           discount: Number(form.discount || 0),
-          items: [{ description: form.description, itemType: form.invoiceType, quantity: 1, unitPrice: Number(form.unitPrice) }],
+          items: [{ description: form.description, itemType: form.invoiceType, quantity: Number(form.quantity || 1), unitPrice: Number(form.unitPrice) }],
         }),
-      });
+      }, `billing-invoice:${form.patientId}:${form.invoiceType}:${form.description}:${form.quantity}:${form.unitPrice}:${form.discount}`);
       setShowCreate(false);
       await loadAll();
     } catch (err) {
@@ -94,19 +94,19 @@ export function BillingPage() {
         await apiFetch('/billing/payments', {
           method: 'POST',
           body: JSON.stringify({ invoiceId: inv.id, paymentMethodId: methodId, amount: Number(amount) }),
-        });
+        }, `billing-pay:${inv.id}:${amount}:${methodId}`);
         success(`Payment recorded for ${inv.invoiceNumber}`);
       } else if (action.kind === 'refund') {
         await apiFetch('/billing/refunds', {
           method: 'POST',
           body: JSON.stringify({ invoiceId: inv.id, amount: Number(amount), reason: reason.trim() }),
-        });
+        }, `billing-refund:${inv.id}:${amount}:${reason.trim()}`);
         success(`Refund recorded for ${inv.invoiceNumber}`);
       } else {
         await apiFetch(`/billing/invoices/${inv.id}/void`, {
           method: 'POST',
           body: JSON.stringify({ reason: reason.trim() }),
-        });
+        }, `billing-void:${inv.id}:${reason.trim()}`);
         success(`${inv.invoiceNumber} voided`);
       }
       setAction(null);
@@ -140,7 +140,7 @@ export function BillingPage() {
       {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
 
       {showCreate && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-5 gap-3">
+        <form onSubmit={handleCreate} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-3">
           <select required value={form.patientId} onChange={(e) => setForm({ ...form, patientId: e.target.value })} className="px-3 py-2 rounded-lg border text-sm bg-white">
             <option value="">Select Patient *</option>
             {patients.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName} ({p.patientCode})</option>)}
@@ -149,10 +149,13 @@ export function BillingPage() {
             <option value="OPD">OPD</option>
             <option value="IPD">IPD</option>
             <option value="LAB">LAB</option>
+            <option value="PHARMACY">PHARMACY</option>
           </select>
           <input required placeholder="Service Description *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+          <input required type="number" min="1" step="1" placeholder="Qty *" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
           <input required type="number" min="0" placeholder="Amount *" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
-          <button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">Generate Invoice</button>
+          <input type="number" min="0" step="0.01" placeholder="Discount" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
+          <button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold md:col-span-3 xl:col-span-6">Generate Invoice</button>
         </form>
       )}
 

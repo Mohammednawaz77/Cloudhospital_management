@@ -6,6 +6,7 @@ export interface AuthUser {
   roles: string[];
   permissions: string[];
   mustChangePassword?: boolean;
+  totpEnabled?: boolean;
 }
 
 export interface HospitalSettings {

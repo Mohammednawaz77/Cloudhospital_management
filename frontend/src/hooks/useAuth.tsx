@@ -1,12 +1,17 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, setCsrfToken } from '../services/api';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ApiError, apiFetch, setCsrfToken } from '../services/api';
 import { AuthUser, HospitalSettings } from '../types/auth';
+
+export type LoginResult =
+  | { requiresTotp: true; totpChallenge: string }
+  | { requiresTotp: false };
 
 interface AuthContextValue {
   user: AuthUser | null;
   hospital: HospitalSettings;
   loading: boolean;
-  login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
+  login: (username: string, password: string, rememberMe?: boolean) => Promise<LoginResult>;
+  verifyTotp: (challenge: string, code: string, rememberMe?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshHospital: () => Promise<void>;
@@ -27,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hospital, setHospital] = useState<HospitalSettings>(DEFAULT_HOSPITAL);
   const [loading, setLoading] = useState(true);
+  const lastAuthRefreshRef = useRef(0);
 
   const refreshHospital = useCallback(async () => {
     try {
@@ -42,9 +48,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/me');
       if (data.csrfToken) setCsrfToken(data.csrfToken);
       setUser(data.user);
-    } catch {
-      setCsrfToken(null);
-      setUser(null);
+      lastAuthRefreshRef.current = Date.now();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setCsrfToken(null);
+        setUser(null);
+      }
     }
   }, []);
 
@@ -54,14 +63,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [refreshUser, refreshHospital]);
 
-  const login = async (username: string, password: string, rememberMe = false) => {
-    const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/login', {
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastAuthRefreshRef.current < 60_000) return;
+      void refreshUser();
+    };
+    const onVisibility = () => refreshIfStale();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', refreshIfStale);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refreshIfStale);
+    };
+  }, [refreshUser]);
+
+  const applySession = (data: { user: AuthUser; csrfToken?: string }) => {
+    if (data.csrfToken) setCsrfToken(data.csrfToken);
+    setUser(data.user);
+    lastAuthRefreshRef.current = Date.now();
+    void refreshHospital();
+  };
+
+  const login = async (username: string, password: string, rememberMe = false): Promise<LoginResult> => {
+    const data = await apiFetch<{
+      requiresTotp?: boolean;
+      totpChallenge?: string;
+      user?: AuthUser;
+      csrfToken?: string;
+    }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password, rememberMe }),
     });
-    if (data.csrfToken) setCsrfToken(data.csrfToken);
-    setUser(data.user);
-    void refreshHospital();
+    // Phase 3: enrolled accounts get a TOTP challenge instead of a session.
+    if (data.requiresTotp && data.totpChallenge) {
+      return { requiresTotp: true, totpChallenge: data.totpChallenge };
+    }
+    if (data.user) applySession({ user: data.user, csrfToken: data.csrfToken });
+    return { requiresTotp: false };
+  };
+
+  const verifyTotp = async (challenge: string, code: string, rememberMe = false): Promise<void> => {
+    const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/2fa/verify', {
+      method: 'POST',
+      body: JSON.stringify({ challenge, code, rememberMe }),
+    });
+    applySession(data);
   };
 
   const logout = async () => {
@@ -85,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hospital,
         loading,
         login,
+        verifyTotp,
         logout,
         refreshUser,
         refreshHospital,

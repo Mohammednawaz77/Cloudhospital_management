@@ -5,7 +5,6 @@ import { Test } from '@nestjs/testing';
 import * as cookieParser from 'cookie-parser';
 import * as request from 'supertest';
 import * as argon2 from 'argon2';
-import { createHash } from 'crypto';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { AllExceptionsFilter } from '../common/filters/http-exception.filter';

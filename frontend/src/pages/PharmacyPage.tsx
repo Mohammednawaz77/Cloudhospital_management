@@ -246,7 +246,7 @@ export function PharmacyPage() {
           customerName: saleForm.customerName || undefined,
           items,
         }),
-      });
+      }, `pharmacy-sale:${saleForm.patientId || saleForm.customerName || 'walkin'}:${items.map((i) => `${i.medicineId}x${i.quantity}${i.unit}`).join(',')}`);
       setSaleForm({ patientId: '', customerName: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
       setMessage('Medicines dispensed, stock updated, and invoice recorded.');
       await loadCore();
@@ -287,7 +287,7 @@ export function PharmacyPage() {
           prescriptionId: rx.id,
           items: dispensable,
         }),
-      });
+      }, `pharmacy-rx:${rx.id}`);
       setMessage(`Prescription dispensed for ${rx.patient.firstName} ${rx.patient.lastName}.`);
       await loadCore();
       if (activeTab === 'stock') await loadStock();

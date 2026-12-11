@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Plus, Search, AlertTriangle, Edit3 } from 'lucide-react';
+import { Eye, Plus, Search, AlertTriangle, Edit3, ShieldAlert } from 'lucide-react';
 import { apiFetch, ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { BreakGlassDialog, canUseBreakGlass } from '../components/ui/BreakGlassDialog';
 
 interface Patient {
   id: string;
@@ -42,6 +43,8 @@ export function PatientsPage() {
   const isSuperAdmin = user?.roles.includes('SUPER_ADMIN') ?? false;
   const canRegister = hasPermission('patients:write') && !isSuperAdmin;
   const canEdit = hasPermission('patients:write');
+  const canBreakGlass = canUseBreakGlass(user?.roles);
+  const [breakGlassOpen, setBreakGlassOpen] = useState(false);
 
   const [patients, setPatients] = useState<Patient[]>([]);
   const [search, setSearch] = useState('');
@@ -258,6 +261,15 @@ export function PatientsPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {canBreakGlass && (
+                <button
+                  onClick={() => setBreakGlassOpen(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  title="Audited 15-minute emergency access to this patient"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" /> Emergency Access
+                </button>
+              )}
               {canEdit && (
                 <button
                   onClick={() => startEdit(selected)}
@@ -467,6 +479,18 @@ export function PatientsPage() {
           </tbody>
         </table>
       </div>
+
+      {selected && canBreakGlass && (
+        <BreakGlassDialog
+          open={breakGlassOpen}
+          onOpenChange={setBreakGlassOpen}
+          preset={{
+            entityType: 'patient',
+            entityId: String(selected.id),
+            label: `${selected.firstName} ${selected.lastName} (${selected.patientCode})`,
+          }}
+        />
+      )}
     </div>
   );
 }

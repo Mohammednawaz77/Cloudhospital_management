@@ -7,9 +7,16 @@ export function AccountsPage() {
   const { hospital } = useAuth();
   const [expenses, setExpenses] = useState<Array<{ id: string; expenseCode: string; category: string; description: string; amount: string; incurredAt: string }>>([]);
   const [form, setForm] = useState({ category: 'Utilities', description: '', amount: '', incurredAt: new Date().toISOString().slice(0, 10) });
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const loadAll = async () => {
-    setExpenses(await apiFetch<typeof expenses>('/billing/expenses'));
+    try {
+      setExpenses(await apiFetch<typeof expenses>('/billing/expenses'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load expenses');
+    }
   };
 
   useEffect(() => {
@@ -18,12 +25,23 @@ export function AccountsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/billing/expenses', {
-      method: 'POST',
-      body: JSON.stringify({ ...form, amount: Number(form.amount) }),
-    });
-    setForm({ category: 'Utilities', description: '', amount: '', incurredAt: new Date().toISOString().slice(0, 10) });
-    await loadAll();
+    if (busy) return;
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      await apiFetch('/billing/expenses', {
+        method: 'POST',
+        body: JSON.stringify({ ...form, amount: Number(form.amount) }),
+      });
+      setForm({ category: 'Utilities', description: '', amount: '', incurredAt: new Date().toISOString().slice(0, 10) });
+      setMessage('Expense recorded.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record expense');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -33,12 +51,19 @@ export function AccountsPage() {
         <p className="text-sm text-slate-500">Record and track hospital operational expenses</p>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>
+      )}
+      {message && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>
+      )}
+
       <form onSubmit={handleCreate} className="bg-white rounded-xl border p-5 shadow-sm grid grid-cols-1 md:grid-cols-5 gap-3">
         <input required placeholder="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
         <input required placeholder="Description *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="md:col-span-2 px-3 py-2 rounded-lg border text-sm" />
         <input required type="number" step="0.01" placeholder="Amount *" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
-        <button type="submit" className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
-          <Plus className="w-4 h-4" /> Add Expense
+        <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold disabled:opacity-60">
+          <Plus className="w-4 h-4" /> {busy ? 'Adding…' : 'Add Expense'}
         </button>
       </form>
 
