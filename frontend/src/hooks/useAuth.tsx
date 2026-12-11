@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ApiError, apiFetch, setCsrfToken } from '../services/api';
+import { ApiError, apiFetch, setCsrfToken, SESSION_EXPIRED_EVENT } from '../services/api';
 import { AuthUser, HospitalSettings } from '../types/auth';
 
 export type LoginResult =
@@ -13,7 +13,7 @@ interface AuthContextValue {
   login: (username: string, password: string, rememberMe?: boolean) => Promise<LoginResult>;
   verifyTotp: (challenge: string, code: string, rememberMe?: boolean) => Promise<void>;
   logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<AuthUser | null>;
   refreshHospital: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
 }
@@ -29,12 +29,19 @@ const DEFAULT_HOSPITAL: HospitalSettings = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUserState] = useState<AuthUser | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
+  const applyUser = useCallback((u: AuthUser | null) => {
+    userRef.current = u;
+    setUserState(u);
+  }, []);
   const [hospital, setHospital] = useState<HospitalSettings>(DEFAULT_HOSPITAL);
   const [loading, setLoading] = useState(true);
   const lastAuthRefreshRef = useRef(0);
 
   const refreshHospital = useCallback(async () => {
+    // /settings/hospital requires a session; never fire it logged-out.
+    if (!userRef.current) return;
     try {
       const data = await apiFetch<HospitalSettings>('/settings/hospital');
       setHospital(data);
@@ -43,29 +50,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
       const data = await apiFetch<{ user: AuthUser; csrfToken?: string }>('/auth/me');
       if (data.csrfToken) setCsrfToken(data.csrfToken);
-      setUser(data.user);
+      applyUser(data.user);
       lastAuthRefreshRef.current = Date.now();
+      return data.user;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setCsrfToken(null);
-        setUser(null);
+        applyUser(null);
+        // Stamp even on 401: focus/visibility refreshes must not re-fire
+        // /auth/me endlessly while logged out (console 401 spam).
+        lastAuthRefreshRef.current = Date.now();
+        return null;
       }
+      // Transient/network/5xx: keep current user, still throttle retries.
+      lastAuthRefreshRef.current = Date.now();
+      return userRef.current;
     }
-  }, []);
+  }, [applyUser]);
 
   useEffect(() => {
-    Promise.all([refreshUser(), refreshHospital()]).finally(() => {
-      setLoading(false);
-    });
+    // Only check the session on mount; fetch hospital settings only when a
+    // user is actually signed in (/settings/hospital requires a session,
+    // so firing it logged-out just logs a guaranteed 401).
+    refreshUser()
+      .then((u) => {
+        if (u) void refreshHospital();
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [refreshUser, refreshHospital]);
+
+  useEffect(() => {
+    const onSessionExpired = () => {
+      setCsrfToken(null);
+      applyUser(null);
+      lastAuthRefreshRef.current = Date.now();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, [applyUser]);
 
   useEffect(() => {
     const refreshIfStale = () => {
       if (document.visibilityState === 'hidden') return;
+      // Never probe /auth/me while logged out - guaranteed 401 per focus.
+      if (!userRef.current) return;
       if (Date.now() - lastAuthRefreshRef.current < 60_000) return;
       void refreshUser();
     };
@@ -80,7 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applySession = (data: { user: AuthUser; csrfToken?: string }) => {
     if (data.csrfToken) setCsrfToken(data.csrfToken);
-    setUser(data.user);
+    applyUser(data.user);
     lastAuthRefreshRef.current = Date.now();
     void refreshHospital();
   };
@@ -116,7 +150,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await apiFetch('/auth/logout', { method: 'POST' });
     } finally {
       setCsrfToken(null);
-      setUser(null);
+      applyUser(null);
+      lastAuthRefreshRef.current = Date.now();
     }
   };
 

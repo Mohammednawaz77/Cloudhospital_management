@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -118,6 +118,18 @@ export function AppLayout() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const accountCloseTimer = useRef<number | null>(null);
+  const openAccountMenu = () => {
+    if (accountCloseTimer.current !== null) {
+      window.clearTimeout(accountCloseTimer.current);
+      accountCloseTimer.current = null;
+    }
+    setAccountOpen(true);
+  };
+  const scheduleCloseAccountMenu = () => {
+    if (accountCloseTimer.current !== null) window.clearTimeout(accountCloseTimer.current);
+    accountCloseTimer.current = window.setTimeout(() => setAccountOpen(false), 300);
+  };
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -207,11 +219,12 @@ export function AppLayout() {
 
         <div
           className="relative p-3 border-t border-white/10 bg-black/20"
-          onMouseEnter={() => setAccountOpen(true)}
-          onMouseLeave={() => setAccountOpen(false)}
+          onMouseEnter={openAccountMenu}
+          onMouseLeave={scheduleCloseAccountMenu}
         >
           {accountOpen && (
-            <div className="absolute inset-x-3 bottom-full mb-2 rounded-2xl bg-white p-1.5 shadow-2xl shadow-slate-900/25 border border-slate-200 text-slate-700">
+          <div className="absolute inset-x-3 bottom-full pb-2">
+            <div className="rounded-2xl bg-white p-1.5 shadow-2xl shadow-slate-900/25 border border-slate-200 text-slate-700">
               <NavLink
                 to="/change-password"
                 onClick={() => setAccountOpen(false)}
@@ -232,6 +245,7 @@ export function AppLayout() {
                 Logout
               </button>
             </div>
+          </div>
           )}
           <button
             type="button"

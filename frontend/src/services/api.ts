@@ -30,6 +30,21 @@ export function apiUrl(path: string): string {
 
 let sessionRefreshPromise: Promise<boolean> | null = null;
 
+// Dispatched when a non-auth request fails AND the session refresh also
+// fails (session truly gone). AuthProvider listens and clears the user
+// once, so pages redirect to login instead of spamming 401s on every
+// click with a dead session. Throttled: concurrent page loaders would
+// otherwise dispatch repeatedly.
+export const SESSION_EXPIRED_EVENT = 'ch:session-expired';
+let lastSessionExpiredDispatch = 0;
+
+function notifySessionExpired() {
+  const now = Date.now();
+  if (now - lastSessionExpiredDispatch < 5000) return;
+  lastSessionExpiredDispatch = now;
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
+
 export function refreshSession(): Promise<boolean> {
   if (sessionRefreshPromise) return sessionRefreshPromise;
   sessionRefreshPromise = (async () => {
@@ -132,6 +147,7 @@ async function performFetch<T>(
       if (refreshed) {
         return performFetch<T>(path, options, true, idempotencyScope);
       }
+      notifySessionExpired();
     }
 
     throw new ApiError(msg, res.status, errObj);

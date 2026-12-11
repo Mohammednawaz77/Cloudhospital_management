@@ -1234,6 +1234,43 @@ export function LaboratoryPage() {
                     {filteredTests.length === 0 && <div className="text-sm text-slate-400 py-2">No matching tests.</div>}
                   </div>
                 </div>
+                {selectedTestObjects.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Selected test(s) include {selectedTestObjects.reduce((sum, t) => sum + t.parameters.length, 0)} parameter(s):
+                    </div>
+                    {selectedTestObjects.map((t) => (
+                      <div key={t.id} className="rounded-xl border border-medical-100 bg-medical-50/50 p-3">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="text-sm font-semibold text-slate-800">{t.name}</span>
+                          <span className="font-mono text-[11px] text-slate-400">{t.code}</span>
+                          <span className="text-[11px] text-slate-500">
+                            {t.parameters.length} parameter{t.parameters.length === 1 ? '' : 's'}
+                            {t.sampleType ? ` · Sample: ${t.sampleType}` : ''}
+                          </span>
+                        </div>
+                        {t.parameters.length > 0 ? (
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
+                            {t.parameters.map((p) => (
+                              <li key={p.id} className="flex flex-wrap items-baseline gap-x-2">
+                                <span className="font-medium text-slate-700">{p.name}</span>
+                                {p.unit && <span>({p.unit})</span>}
+                                {(p.normalMin != null || p.normalMax != null) && (
+                                  <span>
+                                    Range: {p.normalMin ?? '—'}–{p.normalMax ?? '—'}
+                                  </span>
+                                )}
+                                {p.referenceRange && <span className="text-slate-500">Ref: {p.referenceRange}</span>}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-1 text-xs text-slate-400">No parameters defined for this test.</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {orderMode === 'walkin' && (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                     <div className="mb-3 flex items-center gap-2">
