@@ -53,7 +53,19 @@ export class PdfService {
       results: Array<{
         status: string;
         technicianNotes: string | null;
-        parameters: Array<{ value: string; unit: string | null; referenceRange: string | null; abnormalFlag: string | null; labTestParameter: { name: string } }>;
+        parameters: Array<{
+          value: string;
+          unit: string | null;
+          referenceRange: string | null;
+          abnormalFlag: string | null;
+          labTestParameter: {
+            name: string;
+            unit?: string | null;
+            referenceRange?: string | null;
+            normalMin?: { toString(): string } | number | string | null;
+            normalMax?: { toString(): string } | number | string | null;
+          };
+        }>;
         verifications: Array<{ decision: string; verifiedAt: Date; comments: string | null }>;
       }>;
     }>;
@@ -89,26 +101,51 @@ export class PdfService {
           continue;
         }
 
-        // Table header
+        // Table header (mirrors the printed LabReportPrintSheet columns)
         doc.fillColor('#334155').fontSize(9).font('Helvetica-Bold');
         const y0 = doc.y;
         doc.text('Parameter', 46, y0);
-        doc.text('Result', 220, y0);
-        doc.text('Unit', 310, y0);
-        doc.text('Reference Range', 370, y0);
-        doc.text('Flag', 490, y0);
+        doc.text('Result', 200, y0);
+        doc.text('Unit', 264, y0);
+        doc.text('Reference Range', 318, y0);
+        doc.text('Min', 414, y0);
+        doc.text('Max', 458, y0);
+        doc.text('Flag', 502, y0);
         doc.moveTo(40, y0 + 14).lineTo(doc.page.width - 40, y0 + 14).strokeColor('#CBD5E1').stroke();
         doc.y = y0 + 18;
+
+        const fmtRange = (v: { toString(): string } | number | string | null | undefined) => {
+          if (v === null || v === undefined || v === '') return '-';
+          const n = Number(v.toString());
+          return Number.isFinite(n) ? String(n) : String(v);
+        };
 
         doc.font('Helvetica').fontSize(9);
         for (const p of latestResult.parameters) {
           const rowY = doc.y;
-          doc.fillColor('#0F172A').text(p.labTestParameter.name, 46, rowY, { width: 170 });
-          doc.font('Helvetica-Bold').text(p.value, 220, rowY, { width: 85 });
-          doc.font('Helvetica').text(p.unit || '-', 310, rowY, { width: 55 });
-          doc.text(p.referenceRange || '-', 370, rowY, { width: 115 });
-          doc.fillColor(p.abnormalFlag && p.abnormalFlag !== 'NORMAL' ? '#DC2626' : '#059669')
-            .text(p.abnormalFlag || 'NORMAL', 490, rowY);
+          doc.fillColor('#0F172A').text(p.labTestParameter.name, 46, rowY, { width: 148 });
+          doc.font('Helvetica-Bold').text(p.value, 200, rowY, { width: 60 });
+          doc.font('Helvetica').text(p.labTestParameter.unit || p.unit || '-', 264, rowY, { width: 50 });
+          doc.text(p.labTestParameter.referenceRange || p.referenceRange || '-', 318, rowY, { width: 94 });
+          doc.text(fmtRange(p.labTestParameter.normalMin), 414, rowY, { width: 40 });
+          doc.text(fmtRange(p.labTestParameter.normalMax), 458, rowY, { width: 40 });
+          const flagLabel =
+            p.abnormalFlag === 'CRITICAL'
+              ? 'Critical'
+              : p.abnormalFlag === 'HIGH'
+                ? 'High'
+                : p.abnormalFlag === 'LOW'
+                  ? 'Low'
+                  : 'Normal';
+          const flagColor =
+            p.abnormalFlag === 'CRITICAL'
+              ? '#B91C1C'
+              : p.abnormalFlag === 'HIGH'
+                ? '#DC2626'
+                : p.abnormalFlag === 'LOW'
+                  ? '#D97706'
+                  : '#059669';
+          doc.fillColor(flagColor).text(flagLabel, 502, rowY);
           doc.y = rowY + 16;
         }
 
