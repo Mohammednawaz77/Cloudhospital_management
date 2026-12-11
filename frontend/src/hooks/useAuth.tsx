@@ -73,6 +73,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyUser]);
 
   useEffect(() => {
+    // No readable session cookie hint -> definitely logged out (fresh
+    // browser or after logout); skip the /auth/me probe entirely so the
+    // login page load stays free of a guaranteed 401 console error.
+    const hasSessionHint = document.cookie
+      .split(';')
+      .some((c) => c.trim().startsWith('ch_csrf='));
+    if (!hasSessionHint) {
+      setLoading(false);
+      return;
+    }
     // Only check the session on mount; fetch hospital settings only when a
     // user is actually signed in (/settings/hospital requires a session,
     // so firing it logged-out just logs a guaranteed 401).
