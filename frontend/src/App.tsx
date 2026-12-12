@@ -26,6 +26,7 @@ const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default:
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+const FinancialDashboardPage = lazy(() => import('./pages/FinancialDashboardPage').then((m) => ({ default: m.FinancialDashboardPage })));
 
 function PageLoader() {
   return (
@@ -124,6 +125,7 @@ export function App() {
               <Route path="staff" element={<PermissionRoute permission="staff:manage"><StaffPage /></PermissionRoute>} />
               <Route path="users" element={<PermissionRoute permission="users:manage"><UsersPage /></PermissionRoute>} />
               <Route path="audit-logs" element={<PermissionRoute permission="audit:read"><AuditLogsPage /></PermissionRoute>} />
+              <Route path="financial-dashboard" element={<PermissionRoute permission="reports:read"><FinancialDashboardPage /></PermissionRoute>} />
               <Route path="settings" element={<PermissionRoute permission="settings:manage"><SettingsPage /></PermissionRoute>} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
