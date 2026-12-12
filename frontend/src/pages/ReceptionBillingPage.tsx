@@ -20,9 +20,9 @@ interface PatientOption {
 
 interface DoctorOption {
   id: string;
+  displayName: string;
   specialization: string;
-  consultationFee: string | number;
-  staff: { firstName: string; lastName: string };
+  consultationFee: number;
 }
 
 interface PaymentMethod {
@@ -101,7 +101,7 @@ export function ReceptionBillingPage() {
   const loadBase = async () => {
     const [pats, docs, mths] = await Promise.allSettled([
       apiFetch<PatientOption[]>('/patients?limit=100'),
-      apiFetch<DoctorOption[]>('/doctors'),
+      apiFetch<DoctorOption[]>('/doctors/lookup'),
       apiFetch<PaymentMethod[]>('/billing/payment-methods'),
     ]);
     if (pats.status === 'fulfilled') setPatients(pats.value);
@@ -155,9 +155,9 @@ export function ReceptionBillingPage() {
     updateItem(key, {
       doctorId: docId,
       description: doc
-        ? `OPD Consultation - ${formatDoctorName(doc.staff.firstName, doc.staff.lastName)}`
+        ? `OPD Consultation - ${doc.displayName}`
         : '',
-      amount: doc ? String(Number(doc.consultationFee)) : '',
+      amount: doc ? String(doc.consultationFee) : '',
     });
   };
 
@@ -256,7 +256,7 @@ export function ReceptionBillingPage() {
         items.length === 1 && items[0].billType === 'CONSULTATION'
           ? (() => {
               const d = doctors.find((x) => x.id === items[0].doctorId);
-              return d ? formatDoctorName(d.staff.firstName, d.staff.lastName) : undefined;
+              return d ? d.displayName : undefined;
             })()
           : undefined;
 
@@ -428,7 +428,7 @@ export function ReceptionBillingPage() {
                         <option value="">Select Doctor...</option>
                         {doctors.map((d) => (
                           <option key={d.id} value={d.id}>
-                            {formatDoctorName(d.staff.firstName, d.staff.lastName)} ({d.specialization})
+                            {d.displayName} ({d.specialization})
                           </option>
                         ))}
                       </select>

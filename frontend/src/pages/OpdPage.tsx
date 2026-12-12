@@ -29,7 +29,7 @@ export function OpdPage() {
     doctor: { staff: { firstName: string; lastName: string } };
     prescriptions: Array<{ id: string; items: Array<{ medicineName: string; dosage: string; frequency: string; duration: string }> }>;
   }>>([]);
-  const [doctors, setDoctors] = useState<Array<{ id: string; staff: { firstName: string; lastName: string } }>>([]);
+  const [doctors, setDoctors] = useState<Array<{ id: string; displayName: string }>>([]);
   const [labTests, setLabTests] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [medicines, setMedicines] = useState<Array<{ id: string; brandName: string; genericName: string; strength: string | null }>>([]);
 
@@ -52,7 +52,7 @@ export function OpdPage() {
       const [q, c, d, lt] = await Promise.all([
         apiFetch<typeof queue>('/opd/queue'),
         apiFetch<typeof consultations>('/opd/consultations'),
-        apiFetch<typeof doctors>('/doctors'),
+        apiFetch<typeof doctors>('/doctors/lookup'),
         apiFetch<typeof labTests>('/laboratory/tests'),
       ]);
       setQueue(q);
@@ -169,7 +169,7 @@ export function OpdPage() {
               <option value="">Select Doctor *</option>
               {doctors.map((d) => (
                 <option key={d.id} value={d.id}>
-                  Dr. {d.staff.firstName} {d.staff.lastName}
+                  {d.displayName}
                 </option>
               ))}
             </select>

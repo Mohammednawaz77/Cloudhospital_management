@@ -191,15 +191,26 @@ export class StaffService {
       where: { staff: { status: 'ACTIVE', deletedAt: null } },
       select: {
         id: true,
-        staff: { select: { firstName: true, lastName: true } },
+        departmentId: true,
         specialization: true,
+        qualification: true,
+        consultationFee: true,
+        isAvailable: true,
+        staff: { select: { firstName: true, lastName: true } },
+        department: { select: { id: true, name: true } },
       },
       orderBy: { staff: { firstName: 'asc' } },
     });
     return doctors.map((d) => ({
       id: d.id,
+      departmentId: d.departmentId,
       displayName: `Dr. ${d.staff.firstName} ${d.staff.lastName}`,
       specialization: d.specialization,
+      qualification: d.qualification,
+      consultationFee: Number(d.consultationFee),
+      isAvailable: d.isAvailable,
+      staff: { firstName: d.staff.firstName, lastName: d.staff.lastName },
+      department: { id: d.department.id, name: d.department.name },
     }));
   }
 

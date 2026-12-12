@@ -8,10 +8,9 @@ import { formatDoctorName } from '../utils/doctorName';
 
 interface DoctorOption {
   id: string;
+  displayName: string;
   specialization: string;
-  consultationFee: string | number;
-  staff: { firstName: string; lastName: string };
-  department: { name: string };
+  consultationFee: number;
 }
 
 interface PatientOption {
@@ -99,7 +98,7 @@ export function ReceptionPage() {
   const loadData = async () => {
     setError(null);
     const [docsRes, pmsRes, qRes, wardsRes, patsRes] = await Promise.allSettled([
-      apiFetch<DoctorOption[]>('/doctors'),
+      apiFetch<Array<{ id: string; displayName: string; specialization: string; consultationFee: number }>>('/doctors/lookup'),
       apiFetch<Array<{ id: string; name: string }>>('/billing/payment-methods'),
       apiFetch<typeof queue>('/opd/reception-queue'),
       apiFetch<BedWard[]>('/ipd/wards'),
@@ -143,7 +142,7 @@ export function ReceptionPage() {
     setDoctorId(nextDocId);
     const doc = doctors.find((d) => d.id === nextDocId);
     if (doc) {
-      const feeStr = String(Number(doc.consultationFee));
+      const feeStr = String(doc.consultationFee);
       setConsultationFee(feeStr);
       setAmountPaid(feeStr);
     }
@@ -428,7 +427,7 @@ export function ReceptionPage() {
               <select required value={admitForm.attendingDocId} onChange={(e) => setAdmitForm({ ...admitForm, attendingDocId: e.target.value })} className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm bg-white">
                 <option value="">Select Doctor...</option>
                 {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>{formatDoctorName(d.staff.firstName, d.staff.lastName)}</option>
+                  <option key={d.id} value={d.id}>{d.displayName}</option>
                 ))}
               </select>
             </div>
@@ -562,7 +561,7 @@ export function ReceptionPage() {
               <option value="">Select Active Doctor...</option>
               {doctors.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {formatDoctorName(d.staff.firstName, d.staff.lastName)} ({d.department.name} • {d.specialization})
+                  {d.displayName} ({d.specialization})
                 </option>
               ))}
             </select>

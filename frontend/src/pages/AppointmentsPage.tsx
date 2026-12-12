@@ -94,7 +94,7 @@ export function AppointmentsPage() {
         apiFetch<Appointment[]>('/appointments'),
         apiFetch<Array<{ id: string; patientCode: string; firstName: string; lastName: string }>>('/patients'),
         apiFetch<Array<{ id: string; name: string }>>('/departments'),
-        apiFetch<DoctorOption[]>('/doctors'),
+        apiFetch<DoctorOption[]>('/doctors/lookup'),
       ]);
       setAppointments(appts);
       setPatients(pats);

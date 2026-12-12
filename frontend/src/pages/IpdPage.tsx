@@ -41,7 +41,7 @@ export function IpdPage() {
   const [wards, setWards] = useState<Ward[]>([]);
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [patients, setPatients] = useState<Array<{ id: string; patientCode: string; firstName: string; lastName: string }>>([]);
-  const [doctors, setDoctors] = useState<Array<{ id: string; staff: { firstName: string; lastName: string } }>>([]);
+  const [doctors, setDoctors] = useState<Array<{ id: string; displayName: string }>>([]);
   const [showAdmit, setShowAdmit] = useState(false);
   const [careAdm, setCareAdm] = useState<Record<string, any> | null>(null);
   const [transferAdmId, setTransferAdmId] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export function IpdPage() {
         apiFetch<Ward[]>('/ipd/wards'),
         apiFetch<Admission[]>('/ipd/admissions'),
         apiFetch<typeof patients>('/patients'),
-        apiFetch<typeof doctors>('/doctors'),
+        apiFetch<typeof doctors>('/doctors/lookup'),
       ]);
       setWards(w);
       setAdmissions(a);
@@ -345,9 +345,9 @@ export function IpdPage() {
             <option value="">Select Patient *</option>
             {patients.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName} ({p.patientCode})</option>)}
           </select>
-          <select required value={form.attendingDocId} onChange={(e) => setForm({ ...form, attendingDocId: e.target.value })} className="px-3 py-2 rounded-lg border text-sm bg-white">
+           <select required value={form.attendingDocId} onChange={(e) => setForm({ ...form, attendingDocId: e.target.value })} className="px-3 py-2 rounded-lg border text-sm bg-white">
             <option value="">Attending Doctor *</option>
-            {doctors.map((d) => <option key={d.id} value={d.id}>Dr. {d.staff.firstName} {d.staff.lastName}</option>)}
+            {doctors.map((d) => <option key={d.id} value={d.id}>{d.displayName}</option>)}
           </select>
           <select required value={form.bedId} onChange={(e) => setForm({ ...form, bedId: e.target.value })} className="px-3 py-2 rounded-lg border text-sm bg-white">
             <option value="">Select Available Bed *</option>
