@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X } from 'lucide-react';
+import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X, Pencil } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { ConfirmDialog } from '../components/ui/Dialog';
 
@@ -62,6 +62,16 @@ export function UsersPage() {
   } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<UserRecord | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [editTarget, setEditTarget] = useState<UserRecord | null>(null);
+  const [editForm, setEditForm] = useState({
+    username: '',
+    fullName: '',
+    email: '',
+    phone: '',
+    roleCode: '',
+    isActive: true,
+  });
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -175,6 +185,37 @@ export function UsersPage() {
       setActivityModal({ username: user.username, items });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load activity');
+    }
+  };
+
+  const handleEdit = (user: UserRecord) => {
+    setEditTarget(user);
+    setEditForm({
+      username: user.username,
+      fullName: user.fullName,
+      email: user.email || '',
+      phone: user.phone || '',
+      roleCode: user.roles[0]?.code || '',
+      isActive: user.isActive,
+    });
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget || editSubmitting) return;
+    setEditSubmitting(true);
+    setError(null);
+    try {
+      await apiFetch(`/users/${editTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(editForm),
+      });
+      setEditTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update user');
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -394,6 +435,14 @@ export function UsersPage() {
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
                       <button
+                        onClick={() => handleEdit(u)}
+                        title="Edit user"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-medical-600" />
+                        Edit
+                      </button>
+                      <button
                         onClick={() => handleResetPassword(u)}
                         title="Issue single-use password reset token"
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -449,6 +498,101 @@ export function UsersPage() {
           </tbody>
         </table>
       </div>
+
+      {editTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col">
+            <div className="px-5 py-4 border-b flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">Edit User — @{editTarget.username}</h3>
+              <button
+                onClick={() => setEditTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleEditSubmit} className="p-4 overflow-y-auto space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Username *</label>
+                <input
+                  required
+                  value={editForm.username}
+                  onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Full Name *</label>
+                <input
+                  required
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Email</label>
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Phone</label>
+                <input
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Role *</label>
+                <select
+                  value={editForm.roleCode}
+                  onChange={(e) => setEditForm({ ...editForm, roleCode: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.code}>{r.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={editForm.isActive}
+                    onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
+                    className="w-4 h-4 rounded border-slate-300 text-medical-600 focus:ring-medical-500"
+                  />
+                  Active
+                </label>
+              </div>
+              {error && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSubmitting}
+                  className="px-4 py-2 rounded-lg bg-medical-600 hover:bg-medical-700 text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {editSubmitting ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {activityModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">

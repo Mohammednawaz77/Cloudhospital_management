@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -337,5 +338,123 @@ export class UsersService {
         createdAt: true,
       },
     });
+  }
+
+  async updateUser(
+    userId: string,
+    input: {
+      username?: string;
+      fullName?: string;
+      email?: string | null;
+      phone?: string | null;
+      roleCode?: string;
+      isActive?: boolean;
+    },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { userRoles: { include: { role: true } } },
+    });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    const isSelf = userId === actorId;
+    const isTargetSuperAdmin = user.userRoles.some((ur) => ur.role.code === 'SUPER_ADMIN');
+    const isActorSuperAdmin = await this.prisma.userRole.count({
+      where: { userId: actorId, role: { code: 'SUPER_ADMIN' } },
+    });
+
+    if (isSelf && input.isActive === false) {
+      throw new BadRequestException('You cannot disable your own account');
+    }
+
+    if (isTargetSuperAdmin && !isActorSuperAdmin) {
+      throw new ForbiddenException('Only SUPER_ADMIN can modify SUPER_ADMIN accounts');
+    }
+
+    const currentSuperAdmins = await this.prisma.user.count({
+      where: {
+        userRoles: { some: { role: { code: 'SUPER_ADMIN' } } },
+        isActive: true,
+        deletedAt: null,
+      },
+    });
+
+    if (
+      isTargetSuperAdmin &&
+      currentSuperAdmins === 1 &&
+      (input.isActive === false || input.roleCode && input.roleCode !== 'SUPER_ADMIN')
+    ) {
+      throw new BadRequestException('Cannot disable or demote the last SUPER_ADMIN');
+    }
+
+    const data: any = {};
+    if (input.username !== undefined) {
+      const username = input.username.trim().toLowerCase();
+      const existing = await this.prisma.user.findUnique({ where: { username } });
+      if (existing && existing.id !== userId) {
+        throw new ConflictException(`Username "${username}" already exists`);
+      }
+      data.username = username;
+    }
+    if (input.fullName !== undefined) data.fullName = input.fullName.trim();
+    if (input.email !== undefined) data.email = input.email?.trim() || null;
+    if (input.phone !== undefined) data.phone = input.phone?.trim() || null;
+    if (input.isActive !== undefined) data.isActive = input.isActive;
+
+    let roleChanged = false;
+    let newRoleId: string | undefined;
+
+    if (input.roleCode !== undefined) {
+      const newRole = await this.prisma.role.findUnique({ where: { code: input.roleCode } });
+      if (!newRole) {
+        throw new BadRequestException(`Unknown role "${input.roleCode}"`);
+      }
+      const currentRoleId = user.userRoles[0]?.roleId;
+      if (currentRoleId !== newRole.id) {
+        roleChanged = true;
+        newRoleId = newRole.id;
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.user.update({
+        where: { id: userId },
+        data,
+      });
+
+      if (roleChanged && newRoleId) {
+        await tx.userRole.deleteMany({ where: { userId } });
+        await tx.userRole.create({ data: { userId, roleId: newRoleId } });
+      }
+
+      if (roleChanged || (input.isActive !== undefined && input.isActive === false)) {
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      return res;
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_UPDATED',
+      entityType: 'user',
+      entityId: userId,
+      metadata: {
+        changes: Object.keys(data),
+        roleChanged,
+        newRoleCode: input.roleCode,
+        isActive: input.isActive,
+      },
+      ipAddress,
+    });
+
+    return { id: updated.id, ...data, roleChanged };
   }
 }
