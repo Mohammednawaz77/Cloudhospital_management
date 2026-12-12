@@ -113,6 +113,30 @@ export class PharmacyController {
     return this.pharmacyService.listSales();
   }
 
+  @Get('finance/collections')
+  @RequirePermissions('pharmacy:read')
+  async getCollectionsReport(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.pharmacyService.getCollectionsReport(from, to);
+  }
+
+  @Get('finance/collections.csv')
+  @RequirePermissions('pharmacy:read')
+  async getCollectionsCsv(
+    @Res() res: Response,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const csv = await this.pharmacyService.getCollectionsCsv(from, to);
+    const fromStr = from || 'all';
+    const toStr = to || 'all';
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="pharmacy-collections-${fromStr}-to-${toStr}.csv"`);
+    res.send(csv);
+  }
+
   @Post('sales')
   @RequirePermissions('pharmacy:sell')
   @UseInterceptors(IdempotencyInterceptor)
@@ -161,6 +185,8 @@ registerOpenApiRoute({ method: 'get', path: '/pharmacy/stock', summary: 'List no
 registerOpenApiRoute({ method: 'post', path: '/pharmacy/stock', summary: 'Add stock batch', tags: ['Pharmacy'], requestSchema: addStockSchema });
 registerOpenApiRoute({ method: 'get', path: '/pharmacy/prescriptions', summary: 'Active prescriptions to dispense', tags: ['Pharmacy'] });
 registerOpenApiRoute({ method: 'get', path: '/pharmacy/sales', summary: 'List sales', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/finance/collections', summary: 'Pharmacy collections by payment method', tags: ['Pharmacy'] });
+registerOpenApiRoute({ method: 'get', path: '/pharmacy/finance/collections.csv', summary: 'Pharmacy collections CSV export', tags: ['Pharmacy'] });
 registerOpenApiRoute({ method: 'post', path: '/pharmacy/sales', summary: 'Create sale (FEFO, non-expired only; idempotent)', tags: ['Pharmacy'], requestSchema: createSaleSchema });
 registerOpenApiRoute({ method: 'post', path: '/pharmacy/sales/:id/return', summary: 'Return a sale', tags: ['Pharmacy'], requestSchema: returnSaleSchema });
 registerOpenApiRoute({ method: 'get', path: '/pharmacy/sales/:id/invoice.pdf', summary: 'Sale invoice PDF (IDOR-guarded)', tags: ['Pharmacy'] });

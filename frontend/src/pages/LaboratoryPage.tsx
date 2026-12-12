@@ -205,6 +205,10 @@ export function LaboratoryPage() {
   const [entrySnapshot, setEntrySnapshot] = useState('');
   const [showDiscardEntry, setShowDiscardEntry] = useState(false);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const [customInvoiceOrderId, setCustomInvoiceOrderId] = useState<string | null>(null);
+  const [customInvoiceItems, setCustomInvoiceItems] = useState<Array<{ labOrderItemId: string; testName: string; customPrice: number }>>([]);
+  const [customInvoiceDiscount, setCustomInvoiceDiscount] = useState(0);
+  const [customInvoiceTaxPercent, setCustomInvoiceTaxPercent] = useState(0);
   const [worklistSearch, setWorklistSearch] = useState('');
   const [worklistStatus, setWorklistStatus] = useState('');
   const [expandedCatalogParams, setExpandedCatalogParams] = useState<Record<string, boolean>>({});
@@ -223,6 +227,7 @@ export function LaboratoryPage() {
 
   const [tests, setTests] = useState<LabTest[]>([]);
   const [categories, setCategories] = useState<LabCategory[]>([]);
+  const [doctors, setDoctors] = useState<Array<{ id: string; name: string; specialization: string }>>([]);
   const [catalogueLoaded, setCatalogueLoaded] = useState(false);
 
   const [entry, setEntry] = useState<LabOrder | null>(null);
@@ -241,9 +246,11 @@ export function LaboratoryPage() {
   const [reportTo, setReportTo] = useState('');
 
   const [patientId, setPatientId] = useState('');
+  const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [selectedTests, setSelectedTests] = useState<string[]>([]);
   const [testSearch, setTestSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
+  const [walkInTestPrices, setWalkInTestPrices] = useState<Record<string, number>>({});
 
   const [newTest, setNewTest] = useState({ categoryId: '', code: '', name: '', sampleType: 'Blood', price: '', parameters: [newParam()] });
 
@@ -296,15 +303,17 @@ export function LaboratoryPage() {
   const loadCatalogue = async () => {
     if (catalogueLoaded) return;
     try {
-      const [t, c] = await Promise.allSettled([
+      const [t, c, d] = await Promise.allSettled([
         apiFetch<LabTest[]>('/laboratory/tests'),
         apiFetch<LabCategory[]>('/laboratory/categories'),
+        apiFetch<Array<{ id: string; name: string; specialization: string }>>('/doctors'),
       ]);
       if (t.status === 'fulfilled') setTests(t.value);
       if (c.status === 'fulfilled') {
         setCategories(c.value);
         setNewTest((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c.value[0]?.id || '' }));
       }
+      if (d.status === 'fulfilled') setDoctors(d.value);
       setCatalogueLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load catalogue');
@@ -328,7 +337,12 @@ export function LaboratoryPage() {
   }, [activeSection, catalogueLoaded, reportFrom, reportTo, reportsLoadedKey, collectionsFrom, collectionsTo, collectionsLoadedKey, canCollections]);
 
   const selectedTestObjects = useMemo(() => tests.filter((t) => selectedTests.includes(t.id)), [tests, selectedTests]);
-  const totalPrice = selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0);
+  const totalPrice = useMemo(() => {
+    if (orderMode === 'walkin') {
+      return selectedTestObjects.reduce((s, t) => s + (walkInTestPrices[t.id] ?? Number(t.price || 0)), 0);
+    }
+    return selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0);
+  }, [selectedTestObjects, orderMode, walkInTestPrices]);
   const filteredTests = useMemo(() => {
     const q = testSearch.trim().toLowerCase();
     const active = tests.filter((t) => t.isActive);
@@ -378,6 +392,7 @@ export function LaboratoryPage() {
         const amount = walkInPaymentAmount.trim() ? Number(walkInPaymentAmount) : undefined;
         if (amount !== undefined && (Number.isNaN(amount) || amount <= 0)) return setError('Enter a valid payment amount');
         if (amount !== undefined && amount > totalPrice) return setError('Payment amount cannot exceed the lab bill amount');
+        const testPrices = selectedTests.map((id) => walkInTestPrices[id] ?? Number(tests.find((t) => t.id === id)?.price || 0));
         const res = await apiFetch<{ order: SummaryOrder; invoice?: { invoiceNumber: string; status: string }; payment?: { receiptNumber: string } | null }>('/laboratory/walk-in-orders', {
           method: 'POST',
           body: JSON.stringify({
@@ -389,6 +404,7 @@ export function LaboratoryPage() {
             address: walkIn.address.trim() || undefined,
             priority: orderPriority,
             testIds: selectedTests,
+            testPrices,
             paymentMethodCode: walkInPaymentMode === 'PAY_LATER' ? null : walkInPaymentMode,
             paymentAmount: amount,
             referenceNo: walkInPaymentRef.trim() || undefined,
@@ -403,14 +419,16 @@ export function LaboratoryPage() {
         setWalkInPaymentAmount('');
         setWalkInPaymentRef('');
         setWalkInPaymentMode('PAY_LATER');
+        setWalkInTestPrices({});
       } else {
         if (!patientId) return setError('Select a patient');
         const order = await apiFetch<SummaryOrder>('/laboratory/orders', {
           method: 'POST',
-          body: JSON.stringify({ patientId, priority: orderPriority, testIds: selectedTests }),
+          body: JSON.stringify({ patientId, doctorId: selectedDoctorId || undefined, priority: orderPriority, testIds: selectedTests }),
         });
         setMessage(`${order.orderNumber} created.`);
         setPatientId('');
+        setSelectedDoctorId('');
       }
       setSelectedTests([]); setTestSearch('');
       await loadWorklist(true);
@@ -833,6 +851,54 @@ export function LaboratoryPage() {
     }
   };
 
+  const openCustomInvoiceModal = async (orderId: string) => {
+    setError(null);
+    try {
+      const order = await apiFetch<LabOrder>(`/laboratory/orders/${orderId}`);
+      setCustomInvoiceOrderId(orderId);
+      setCustomInvoiceItems(
+        order.items.map((item) => ({
+          labOrderItemId: item.id,
+          testName: item.labTest.name,
+          customPrice: Number(item.price),
+        })),
+      );
+      setCustomInvoiceDiscount(0);
+      setCustomInvoiceTaxPercent(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load order for invoice');
+    }
+  };
+
+  const closeCustomInvoiceModal = () => {
+    setCustomInvoiceOrderId(null);
+    setCustomInvoiceItems([]);
+    setCustomInvoiceDiscount(0);
+    setCustomInvoiceTaxPercent(0);
+    setError(null);
+  };
+
+  const handleCreateCustomInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customInvoiceOrderId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const items = customInvoiceItems.map((item) => ({
+        labOrderItemId: item.labOrderItemId,
+        customPrice: item.customPrice,
+      }));
+      await apiFetch(`/laboratory/orders/${customInvoiceOrderId}/invoice/custom`, {
+        method: 'POST',
+        body: JSON.stringify({ items, discount: customInvoiceDiscount, taxPercent: customInvoiceTaxPercent }),
+      });
+      setMessage('Custom invoice created successfully.');
+      closeCustomInvoiceModal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create custom invoice');
+    }
+  };
+
   const loadCollections = async () => {
     if (!canCollections) return;
     setCollectionsLoading(true);
@@ -981,6 +1047,15 @@ export function LaboratoryPage() {
                         >
                           <Download className="h-3.5 w-3.5" /> {downloadingPdfId === order.id ? 'PDF…' : 'PDF'}
                         </button>
+                        {isLabAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void openCustomInvoiceModal(order.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+                          >
+                            <FileText className="h-3.5 w-3.5" /> Invoice
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -1168,6 +1243,20 @@ export function LaboratoryPage() {
                   </select>
                 </div>
 
+                {orderMode === 'registered' && doctors.length > 0 && (
+                  <div className="max-w-md">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Referring Doctor (optional)</label>
+                    <select value={selectedDoctorId} onChange={(e) => setSelectedDoctorId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30">
+                      <option value="">Select referring doctor...</option>
+                      {doctors.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          Dr. {d.name} ({d.specialization})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {orderMode === 'registered' ? (
                   <div className="max-w-md">
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Patient *</label>
@@ -1247,14 +1336,32 @@ export function LaboratoryPage() {
                             {isExpanded && (
                               <div className="border-t border-slate-100 p-3 space-y-2">
                                 {arr.map((t) => (
-                                  <label key={t.id} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition-colors ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-300 ring-1 ring-medical-200' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                    <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} className="h-4 w-4 text-medical-600 border-slate-300 rounded focus:ring-medical-500" />
-                                    <span className="font-medium text-slate-800">{t.name}</span>
-                                    <span className="font-mono text-[11px] text-slate-400">({t.code})</span>
-                                    <span className="ml-auto text-xs font-semibold text-slate-600">
-                                      {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
-                                    </span>
-                                  </label>
+                            <label key={t.id} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition-colors ${selectedTests.includes(t.id) ? 'bg-medical-50 border-medical-300 ring-1 ring-medical-200' : 'border-slate-200 hover:bg-slate-50'}`}>
+                              <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} className="h-4 w-4 text-medical-600 border-slate-300 rounded focus:ring-medical-500" />
+                              <span className="font-medium text-slate-800">{t.name}</span>
+                              <span className="font-mono text-[11px] text-slate-400">({t.code})</span>
+                              {orderMode === 'walkin' ? (
+                                <div className="ml-auto flex items-center gap-2">
+                                  <span className="text-xs text-slate-500">₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={walkInTestPrices[t.id] ?? Number(t.price || 0)}
+                                    onChange={(e) => {
+                                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                                      setWalkInTestPrices((prev) => ({ ...prev, [t.id]: val }));
+                                    }}
+                                    className="w-20 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-medical-500 focus:border-medical-500"
+                                    placeholder="Price"
+                                  />
+                                </div>
+                              ) : (
+                                <span className="ml-auto text-xs font-semibold text-slate-600">
+                                  {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
+                                </span>
+                              )}
+                            </label>
                                 ))}
                               </div>
                             )}
@@ -2326,6 +2433,66 @@ export function LaboratoryPage() {
           if (id) void doVerify(id, 'REJECTED', comments || 'Correction required');
         }}
       />
+
+      {customInvoiceOrderId && (
+        <Dialog
+          open={true}
+          onOpenChange={closeCustomInvoiceModal}
+          title="Create Custom Invoice"
+          description="Enter custom prices for each test. The invoice will be created with these prices instead of the catalog prices."
+        >
+          <form onSubmit={handleCreateCustomInvoice} className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-3 max-h-80 overflow-y-auto">
+              {customInvoiceItems.map((item, idx) => (
+                <div key={item.labOrderItemId} className="flex items-center gap-2 px-2 py-2 border-b border-slate-100 last:border-0">
+                  <span className="w-2/5 text-sm font-medium text-slate-700 truncate">{item.testName}</span>
+                  <span className="text-[11px] text-slate-400">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={item.customPrice}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                      setCustomInvoiceItems((prev) => prev.map((it, i) => (i === idx ? { ...it, customPrice: val } : it)));
+                    }}
+                    className="w-24 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-violet-500 focus:border-violet-500"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Discount (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={customInvoiceDiscount}
+                  onChange={(e) => setCustomInvoiceDiscount(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full px-2 py-1.5 rounded border border-slate-300 text-sm focus:ring-violet-500 focus:border-violet-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tax %</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={customInvoiceTaxPercent}
+                  onChange={(e) => setCustomInvoiceTaxPercent(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full px-2 py-1.5 rounded border border-slate-300 text-sm focus:ring-violet-500 focus:border-violet-500"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={closeCustomInvoiceModal} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Create Invoice</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
 
       {printOrder && <LabReportPrintSheet hospital={hospital} order={printOrder} />}
     </>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, RotateCcw, ShoppingCart, Package, ArrowUpDown, Search, AlertTriangle, Calendar, Pill } from 'lucide-react';
+import { Plus, Printer, RotateCcw, ShoppingCart, Package, ArrowUpDown, Search, AlertTriangle, Calendar, Pill, Wallet, Banknote, CreditCard, FileSpreadsheet } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { PharmacyInvoicePrintSheet, PharmacyPrintSale } from '../components/PharmacyInvoicePrintSheet';
@@ -69,7 +69,7 @@ interface StockBatch {
   medicine: { id: string; brandName: string; code: string; baseUnit: string; reorderLevel: number };
 }
 
-type PharmacyTab = 'dispense' | 'medicines' | 'stock';
+type PharmacyTab = 'dispense' | 'medicines' | 'stock' | 'collections';
 
 export function PharmacyPage() {
   const { hospital, hasPermission } = useAuth();
@@ -112,6 +112,44 @@ export function PharmacyPage() {
   const [printSale, setPrintSale] = useState<PharmacyPrintSale | null>(null);
 
   const [stockLoaded, setStockLoaded] = useState(false);
+  const [collections, setCollections] = useState<{ totals: { cash: number; upi: number; card: number; other: number; grossCollected: number; refunds: number; netCollected: number; billed: number; outstanding: number }; byMethod: Record<string, { code: string; name: string; amount: number; count: number }>; ledger: Array<any> } | null>(null);
+  const [collectionsLoading, setCollectionsLoading] = useState(false);
+  const [collectionsFrom, setCollectionsFrom] = useState(() => new Date().toISOString().split('T')[0]);
+  const [collectionsTo, setCollectionsTo] = useState(() => new Date().toISOString().split('T')[0]);
+  const [collectionsLoadedKey, setCollectionsLoadedKey] = useState('');
+
+  const canCollections = hasPermission('pharmacy:read');
+
+  const loadCollections = async () => {
+    if (!canCollections) return;
+    setCollectionsLoading(true);
+    try {
+      const data = await apiFetch<typeof collections>(`/pharmacy/finance/collections?from=${collectionsFrom}&to=${collectionsTo}`);
+      setCollections(data);
+      setCollectionsLoadedKey(`${collectionsFrom}-${collectionsTo}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load pharmacy collections');
+      setCollections(null);
+    } finally {
+      setCollectionsLoading(false);
+    }
+  };
+
+  const downloadCollectionsCsv = async () => {
+    if (!canCollections) return;
+    try {
+      const res = await fetch(`/api/v1/pharmacy/finance/collections.csv?from=${collectionsFrom}&to=${collectionsTo}`, { credentials: 'include' });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `pharmacy-collections-${collectionsFrom}-to-${collectionsTo}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to download CSV');
+    }
+  };
 
   const loadCore = async () => {
     try {
@@ -446,6 +484,7 @@ export function PharmacyPage() {
     { tab: 'dispense', label: 'Dispense', icon: ShoppingCart, perm: 'pharmacy:sell' },
     { tab: 'medicines', label: 'Medicines', icon: Package, count: medicines.length },
     { tab: 'stock', label: 'Stock', icon: ArrowUpDown, count: stockBatches.length, perm: 'pharmacy:read' },
+    { tab: 'collections', label: 'Collections', icon: Wallet, perm: 'pharmacy:read' },
   ];
 
   const filteredTabs = visibleTabs.filter((t) => !t.perm || hasPermission(t.perm));

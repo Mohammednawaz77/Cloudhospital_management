@@ -234,6 +234,7 @@ model Doctor {
   appointments  Appointment[]
   consultations Consultation[]
   admissions    Admission[]
+  labOrders     LabOrder[]
 
   @@index([departmentId])
   @@map("doctors")
@@ -593,6 +594,7 @@ model LabOrder {
   orderNumber  String   @unique @map("order_number") @db.VarChar(30)
   patientId    String   @map("patient_id") @db.Uuid
   encounterId  String?  @map("encounter_id") @db.Uuid
+  doctorId     String?  @map("doctor_id") @db.Uuid
   orderedById  String   @map("ordered_by_id") @db.Uuid
   assignedToId String?  @map("assigned_to_id") @db.Uuid
   priority     String   @default("ROUTINE") @db.VarChar(20)
@@ -606,6 +608,7 @@ model LabOrder {
 
   patient   Patient        @relation(fields: [patientId], references: [id])
   encounter Encounter?     @relation(fields: [encounterId], references: [id])
+  doctor    Doctor?        @relation(fields: [doctorId], references: [id])
   items     LabOrderItem[]
   samples   LabSample[]
 

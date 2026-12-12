@@ -753,7 +753,7 @@ export class LaboratoryService {
   }
 
   async createOrder(
-    input: { patientId: string; encounterId?: string; priority?: string; clinicalNote?: string; testIds: string[] },
+    input: { patientId: string; encounterId?: string; doctorId?: string; priority?: string; clinicalNote?: string; testIds: string[] },
     actorId: string,
     ipAddress?: string,
   ) {
@@ -801,6 +801,7 @@ export class LaboratoryService {
       clinicalNote?: string;
       priority?: string;
       testIds: string[];
+      testPrices?: number[];
       paymentMethodCode?: 'CASH' | 'UPI' | null;
       paymentAmount?: number;
       referenceNo?: string;
@@ -813,6 +814,16 @@ export class LaboratoryService {
     const tests = await this.prisma.labTest.findMany({ where: { id: { in: uniqueTestIds } } });
     if (tests.length !== uniqueTestIds.length) {
       throw new BadRequestException('One or more selected lab tests are invalid');
+    }
+
+    // Map test prices from input (manual prices) or use catalog prices as default
+    const testPriceMap = new Map<string, number>();
+    if (input.testPrices && input.testPrices.length === tests.length) {
+      tests.forEach((t, idx) => {
+        testPriceMap.set(t.id, input.testPrices![idx]);
+      });
+    } else {
+      tests.forEach((t) => testPriceMap.set(t.id, Number(t.price)));
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -842,7 +853,7 @@ export class LaboratoryService {
           items: {
             create: tests.map((t) => ({
               labTestId: t.id,
-              price: t.price,
+              price: testPriceMap.get(t.id) ?? Number(t.price),
               status: 'PENDING',
             })),
           },
@@ -850,7 +861,7 @@ export class LaboratoryService {
         include: { items: { include: { labTest: true } }, patient: true },
       });
 
-      const subtotalPaise = tests.reduce((sum, t) => sum + this.toPaise(t.price), 0);
+      const subtotalPaise = tests.reduce((sum, t) => sum + this.toPaise(testPriceMap.get(t.id) ?? Number(t.price)), 0);
       const invoice = await tx.invoice.create({
         data: {
           invoiceNumber: generateCode('INV'),
@@ -938,6 +949,78 @@ export class LaboratoryService {
       });
     }
     return result;
+  }
+
+  async createInvoiceWithCustomPrices(
+    orderId: string,
+    input: { items: Array<{ labOrderItemId: string; customPrice: number }>; discount?: number; taxPercent?: number },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const order = await this.prisma.labOrder.findUnique({
+      where: { id: orderId },
+      include: { items: { include: { labTest: true } }, patient: true },
+    });
+    if (!order) throw new NotFoundException('Lab order not found');
+
+    const itemPriceMap = new Map<string, number>();
+    for (const item of input.items) {
+      itemPriceMap.set(item.labOrderItemId, item.customPrice);
+    }
+
+    const items = order.items.map((i) => ({
+      labOrderItemId: i.id,
+      labTest: i.labTest,
+      customPrice: itemPriceMap.has(i.id) ? itemPriceMap.get(i.id)! : Number(i.price),
+    }));
+
+    const subtotalPaise = items.reduce((s, i) => s + this.toPaise(i.customPrice), 0);
+    const discountPaise = this.toPaise(input.discount || 0);
+    const taxPercent = input.taxPercent || 0;
+    const taxPaise = Math.round(((subtotalPaise - discountPaise) * taxPercent) / 100);
+    const totalPaise = subtotalPaise - discountPaise + taxPaise;
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const inv = await tx.invoice.create({
+        data: {
+          invoiceNumber: generateCode('INV'),
+          patientId: order.patientId,
+          encounterId: order.encounterId,
+          invoiceType: 'LAB',
+          subtotal: this.fromPaise(subtotalPaise),
+          discount: this.fromPaise(discountPaise),
+          taxAmount: this.fromPaise(taxPaise),
+          totalAmount: this.fromPaise(totalPaise),
+          paidAmount: 0,
+          status: 'ISSUED',
+          issuedById: actorId,
+          items: {
+            create: items.map((i) => ({
+              description: `Lab Test: ${i.labTest.name} (${i.labTest.code})`,
+              itemType: 'LAB',
+              referenceId: i.labOrderItemId,
+              quantity: 1,
+              unitPrice: this.fromPaise(this.toPaise(i.customPrice)),
+              lineTotal: this.fromPaise(this.toPaise(i.customPrice)),
+            })),
+          },
+        },
+        include: { patient: true, items: true },
+      });
+
+      await this.audit.log({
+        userId: actorId,
+        action: 'LAB_INVOICE_CREATED_CUSTOM',
+        entityType: 'invoice',
+        entityId: inv.id,
+        ipAddress,
+        metadata: { labOrderId: orderId, customPrices: true },
+      });
+
+      return inv;
+    });
+
+    return invoice;
   }
 
   async cancelOrder(orderId: string, actorId: string, ipAddress?: string) {

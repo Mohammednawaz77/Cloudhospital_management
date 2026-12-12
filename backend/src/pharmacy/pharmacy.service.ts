@@ -9,7 +9,7 @@ import {
   assertDoctorRecordAccess,
   getDoctorIdForUser,
 } from '../common/utils/doctor-access';
-import { istTodayStart } from '../common/utils/hospital-date';
+import { istTodayStart, istDayBoundsInclusive } from '../common/utils/hospital-date';
 
 @Injectable()
 export class PharmacyService {
@@ -18,6 +18,22 @@ export class PharmacyService {
     private readonly audit: AuditService,
     private readonly pdf: PdfService,
   ) {}
+
+  private toPaise(val: number | string | { toString(): string }): number {
+    if (typeof val === 'number') return Math.round(val * 100);
+    if (typeof val === 'string') return Math.round(parseFloat(val) * 100);
+    return Math.round(parseFloat(val.toString()) * 100);
+  }
+
+  private fromPaise(paise: number): number {
+    return paise / 100;
+  }
+
+  private parseIstRange(from?: string, to?: string): { start?: Date; end?: Date } {
+    const start = from ? new Date(`${from}T00:00:00+05:30`) : undefined;
+    const end = to ? new Date(`${to}T23:59:59.999+05:30`) : undefined;
+    return { start, end };
+  }
 
   async listMedicines(search?: string) {
     const where: Prisma.MedicineWhereInput = { deletedAt: null };
@@ -262,6 +278,174 @@ export class PharmacyService {
         },
       },
     });
+  }
+
+  async getCollectionsReport(from?: string, to?: string) {
+    const { start, end } = this.parseIstRange(from, to);
+    const paidRange: Prisma.DateTimeFilter | undefined =
+      start || end
+        ? {
+            ...(start ? { gte: start } : {}),
+            ...(end ? { lte: end } : {}),
+          }
+        : undefined;
+    const issuedRange: Prisma.DateTimeFilter | undefined =
+      start || end
+        ? {
+            ...(start ? { gte: start } : {}),
+            ...(end ? { lte: end } : {}),
+          }
+        : undefined;
+
+    const [payments, refunds, invoices] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: {
+          invoice: { invoiceType: 'PHARMACY' },
+          ...(paidRange ? { paidAt: paidRange } : {}),
+        },
+        orderBy: { paidAt: 'desc' },
+        take: 1000,
+        include: {
+          paymentMethod: { select: { code: true, name: true } },
+          invoice: {
+            select: {
+              invoiceNumber: true,
+              patient: {
+                select: { patientCode: true, firstName: true, lastName: true, phone: true, address: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.refund.findMany({
+        where: {
+          invoice: { invoiceType: 'PHARMACY' },
+          ...(paidRange ? { refundedAt: paidRange } : {}),
+        },
+        orderBy: { refundedAt: 'desc' },
+        take: 500,
+        include: {
+          invoice: {
+            select: {
+              invoiceNumber: true,
+              patient: {
+                select: { patientCode: true, firstName: true, lastName: true, phone: true, address: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.invoice.findMany({
+        where: {
+          invoiceType: 'PHARMACY',
+          status: { not: 'VOID' },
+          ...(issuedRange ? { issuedAt: issuedRange } : {}),
+        },
+        select: { totalAmount: true, paidAmount: true },
+      }),
+    ]);
+
+    const userIds = Array.from(
+      new Set([
+        ...payments.map((p) => p.receivedById),
+        ...refunds.map((r) => r.approvedById),
+      ]),
+    );
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, username: true, fullName: true },
+        })
+      : [];
+    const userName = new Map(users.map((u) => [u.id, u.fullName || u.username]));
+
+    const byMethod = new Map<string, { code: string; name: string; amount: number; count: number }>();
+    for (const p of payments) {
+      const code = p.paymentMethod?.code || 'OTHER';
+      const name = p.paymentMethod?.name || code;
+      const current = byMethod.get(code) || { code, name, amount: 0, count: 0 };
+      current.amount += Number(p.amount);
+      current.count += 1;
+      byMethod.set(code, current);
+    }
+
+    const grossPaise = payments.reduce((sum, p) => sum + this.toPaise(p.amount), 0);
+    const refundPaise = refunds.reduce((sum, r) => sum + this.toPaise(r.amount), 0);
+    const billedPaise = invoices.reduce((sum, i) => sum + this.toPaise(i.totalAmount), 0);
+    const invoicePaidPaise = invoices.reduce((sum, i) => sum + this.toPaise(i.paidAmount), 0);
+
+    const paymentLedger = payments.map((p) => ({
+      id: p.id,
+      kind: 'PAYMENT',
+      date: p.paidAt,
+      receiptNumber: p.receiptNumber,
+      invoiceNumber: p.invoice.invoiceNumber,
+      patientCode: p.invoice.patient.patientCode,
+      patientName: `${p.invoice.patient.firstName} ${p.invoice.patient.lastName}`.trim(),
+      phone: p.invoice.patient.phone || '',
+      methodCode: p.paymentMethod?.code || 'OTHER',
+      methodName: p.paymentMethod?.name || 'Other',
+      amount: Number(p.amount),
+      referenceNo: p.referenceNo || '',
+      receivedById: p.receivedById,
+      receivedByName: userName.get(p.receivedById) || '',
+    }));
+
+    const refundLedger = refunds.map((r) => ({
+      id: r.id,
+      kind: 'REFUND',
+      date: r.refundedAt,
+      receiptNumber: r.refundNumber,
+      invoiceNumber: r.invoice.invoiceNumber,
+      patientCode: r.invoice.patient.patientCode,
+      patientName: `${r.invoice.patient.firstName} ${r.invoice.patient.lastName}`.trim(),
+      phone: r.invoice.patient.phone || '',
+      amount: Number(r.amount),
+      approvedById: r.approvedById,
+      approvedByName: userName.get(r.approvedById) || '',
+    }));
+
+    const ledger = [...paymentLedger, ...refundLedger]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    const totals = {
+      cash: 0,
+      upi: 0,
+      card: 0,
+      other: 0,
+      grossCollected: 0,
+      refunds: 0,
+      netCollected: 0,
+      billed: 0,
+      outstanding: 0,
+    };
+    for (const [code, m] of byMethod.entries()) {
+      const lc = code.toLowerCase();
+      if (lc === 'cash') totals.cash = m.amount;
+      else if (lc === 'upi') totals.upi = m.amount;
+      else if (lc === 'card') totals.card = m.amount;
+      else totals.other += m.amount;
+      totals.grossCollected += m.amount;
+    }
+    totals.refunds = refundPaise / 100;
+    totals.netCollected = totals.grossCollected - totals.refunds;
+    totals.billed = billedPaise / 100;
+    totals.outstanding = totals.billed - totals.netCollected;
+
+    return { totals, byMethod: Object.fromEntries(byMethod), ledger };
+  }
+
+  async getCollectionsCsv(from?: string, to?: string): Promise<string> {
+    const { ledger } = await this.getCollectionsReport(from, to);
+    const header = 'Kind,Date,Receipt,Invoice,PatientCode,PatientName,Method,Amount,Reference,ReceivedBy';
+    const rows = ledger.map((l) => {
+      const isPayment = 'methodName' in l && 'referenceNo' in l && 'receivedByName' in l;
+      const method = isPayment ? l.methodName : 'REFUND';
+      const reference = isPayment ? (l.referenceNo || '') : '';
+      const receivedBy = isPayment ? (l.receivedByName || '') : (l.approvedByName || '');
+      return [l.kind, l.date.toISOString(), l.receiptNumber, l.invoiceNumber, l.patientCode, l.patientName, method, l.amount.toFixed(2), reference, receivedBy].join(',');
+    });
+    return [header, ...rows].join('\n');
   }
 
   async listSales() {
