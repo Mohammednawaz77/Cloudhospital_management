@@ -753,41 +753,134 @@ export class LaboratoryService {
   }
 
   async createOrder(
-    input: { patientId: string; encounterId?: string; doctorId?: string; priority?: string; clinicalNote?: string; testIds: string[] },
+    input: { patientId: string; encounterId?: string; doctorId?: string; priority?: string; clinicalNote?: string; testIds: string[]; testPrices?: number[]; paymentMethodCode?: 'CASH' | 'UPI' | null; paymentAmount?: number; referenceNo?: string },
     actorId: string,
     ipAddress?: string,
   ) {
     const tests = await this.prisma.labTest.findMany({ where: { id: { in: input.testIds } } });
     if (tests.length === 0) throw new BadRequestException('Select at least one valid lab test');
 
-    const order = await this.prisma.labOrder.create({
-      data: {
-        orderNumber: await nextCode(this.prisma, 'LAB'),
-        patientId: input.patientId,
-        encounterId: input.encounterId || null,
-        orderedById: actorId,
-        priority: input.priority || 'ROUTINE',
-        status: 'ORDERED',
-        clinicalNote: input.clinicalNote || null,
-        items: {
-          create: tests.map((t) => ({
-            labTestId: t.id,
-            price: t.price,
-            status: 'PENDING',
-          })),
+    // Map test prices from input (manual prices) or use catalog prices as default
+    const testPriceMap = new Map<string, number>();
+    if (input.testPrices && input.testPrices.length === tests.length) {
+      tests.forEach((t, idx) => {
+        testPriceMap.set(t.id, input.testPrices![idx]);
+      });
+    } else {
+      tests.forEach((t) => testPriceMap.set(t.id, Number(t.price)));
+    }
+
+    const subtotalPaise = tests.reduce((sum, t) => sum + this.toPaise(testPriceMap.get(t.id) ?? Number(t.price)), 0);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.labOrder.create({
+        data: {
+          orderNumber: await nextCode(tx, 'LAB'),
+          patientId: input.patientId,
+          encounterId: input.encounterId || null,
+          orderedById: actorId,
+          priority: input.priority || 'ROUTINE',
+          status: 'ORDERED',
+          clinicalNote: input.clinicalNote || null,
+          items: {
+            create: tests.map((t) => ({
+              labTestId: t.id,
+              price: testPriceMap.get(t.id) ?? Number(t.price),
+              status: 'PENDING',
+            })),
+          },
         },
-      },
-      include: { items: { include: { labTest: true } }, patient: true },
+        include: { items: { include: { labTest: true } }, patient: true },
+      });
+
+      let payment = null as null | {
+        id: string;
+        receiptNumber: string;
+        amount: unknown;
+        paymentMethodId: string;
+      };
+
+      if (input.paymentMethodCode) {
+        const method = await tx.paymentMethod.findFirst({
+          where: { code: input.paymentMethodCode, isActive: true },
+        });
+        if (!method) throw new BadRequestException('Selected payment method is not available');
+        const amountPaise =
+          input.paymentAmount !== undefined && input.paymentAmount !== null
+            ? this.toPaise(input.paymentAmount)
+            : subtotalPaise;
+        if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
+        if (amountPaise > subtotalPaise) {
+          throw new BadRequestException('Payment cannot exceed the lab bill amount');
+        }
+
+        const invoice = await tx.invoice.create({
+          data: {
+            invoiceNumber: generateCode('INV'),
+            patientId: input.patientId,
+            invoiceType: 'LAB',
+            subtotal: this.fromPaise(subtotalPaise),
+            discount: 0,
+            taxAmount: 0,
+            totalAmount: this.fromPaise(subtotalPaise),
+            paidAmount: 0,
+            status: 'ISSUED',
+            issuedById: actorId,
+            items: {
+              create: tests.map((t) => ({
+                description: `Lab Test: ${t.name} (${t.code})`,
+                itemType: 'LAB',
+                quantity: 1,
+                unitPrice: this.fromPaise(this.toPaise(t.price)),
+                lineTotal: this.fromPaise(this.toPaise(t.price)),
+              })),
+            },
+          },
+          include: { patient: true, items: true },
+        });
+
+        payment = await tx.payment.create({
+          data: {
+            receiptNumber: generateCode('RCP'),
+            invoiceId: invoice.id,
+            paymentMethodId: method.id,
+            amount: this.fromPaise(amountPaise),
+            referenceNo: input.referenceNo?.trim() || null,
+            receivedById: actorId,
+            notes: 'Lab order payment at booking',
+          },
+        });
+        await tx.invoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: this.fromPaise(amountPaise),
+            status: amountPaise >= subtotalPaise ? 'PAID' : 'PARTIAL',
+            version: { increment: 1 },
+          },
+        });
+      }
+
+      return { order, payment };
     });
 
     await this.audit.log({
       userId: actorId,
       action: 'LAB_ORDER_CREATED',
       entityType: 'lab_order',
-      entityId: order.id,
+      entityId: result.order.id,
       ipAddress,
     });
-    return order;
+    if (result.payment) {
+      await this.audit.log({
+        userId: actorId,
+        action: 'PAYMENT_RECORDED',
+        entityType: 'payment',
+        entityId: result.payment.id,
+        ipAddress,
+        metadata: { invoiceId: result.payment.id }, // using payment.id as reference
+      });
+    }
+    return result;
   }
 
   async createWalkInOrder(
