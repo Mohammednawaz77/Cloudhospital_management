@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X, Pencil } from 'lucide-react';
+import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X, Pencil, Lock, Eye, EyeOff } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { ConfirmDialog } from '../components/ui/Dialog';
+import { useToast } from '../components/ui/Toast';
 
 interface RoleOption {
   id: string;
@@ -72,6 +73,12 @@ export function UsersPage() {
     isActive: true,
   });
   const [editSubmitting, setEditSubmitting] = useState(false);
+
+  const [changePassTarget, setChangePassTarget] = useState<UserRecord | null>(null);
+  const [changePassForm, setChangePassForm] = useState({ newPassword: '', confirmPassword: '', showPassword: false });
+  const [changePassSubmitting, setChangePassSubmitting] = useState(false);
+  const [changePassError, setChangePassError] = useState('');
+  const { success: showToast } = useToast();
 
   const loadData = async () => {
     setLoading(true);
@@ -216,6 +223,40 @@ export function UsersPage() {
       setError(err instanceof Error ? err.message : 'Failed to update user');
     } finally {
       setEditSubmitting(false);
+    }
+  };
+
+  const handleChangePassword = (user: UserRecord) => {
+    setChangePassTarget(user);
+    setChangePassForm({ newPassword: '', confirmPassword: '', showPassword: false });
+    setChangePassError('');
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changePassTarget || changePassSubmitting) return;
+    if (changePassForm.newPassword !== changePassForm.confirmPassword) {
+      setChangePassError('Passwords do not match');
+      return;
+    }
+    if (changePassForm.newPassword.length < 8) {
+      setChangePassError('Password must be at least 8 characters');
+      return;
+    }
+    setChangePassSubmitting(true);
+    setChangePassError('');
+    try {
+      await apiFetch(`/users/${changePassTarget.id}/change-password`, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: changePassForm.newPassword }),
+      });
+      showToast(`Password changed for @${changePassTarget.username}`);
+      setChangePassTarget(null);
+      await loadData();
+    } catch (err) {
+      setChangePassError(err instanceof Error ? err.message : 'Failed to change password');
+    } finally {
+      setChangePassSubmitting(false);
     }
   };
 
@@ -451,6 +492,14 @@ export function UsersPage() {
                         Reset
                       </button>
                       <button
+                        onClick={() => handleChangePassword(u)}
+                        title="Set new password (admin override)"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-blue-600" />
+                        Change Pwd
+                      </button>
+                      <button
                         onClick={() => handleRevokeSessions(u)}
                         title="Revoke active sessions"
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -630,6 +679,82 @@ export function UsersPage() {
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {changePassTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[80vh] flex flex-col">
+            <div className="px-5 py-4 border-b flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">
+                Change Password — @{changePassTarget.username}
+              </h3>
+              <button
+                onClick={() => setChangePassTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-y-auto space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  New Password (min 8 chars) *
+                </label>
+                <div className="relative">
+                  <input
+                    required
+                    type={changePassForm.showPassword ? 'text' : 'password'}
+                    value={changePassForm.newPassword}
+                    onChange={(e) => setChangePassForm({ ...changePassForm, newPassword: e.target.value })}
+                    placeholder="Enter new password"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm pr-10"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setChangePassForm({ ...changePassForm, showPassword: !changePassForm.showPassword })}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {changePassForm.showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Confirm New Password *
+                </label>
+                <input
+                  required
+                  type={changePassForm.showPassword ? 'text' : 'password'}
+                  value={changePassForm.confirmPassword}
+                  onChange={(e) => setChangePassForm({ ...changePassForm, confirmPassword: e.target.value })}
+                  placeholder="Confirm new password"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  autoComplete="new-password"
+                />
+              </div>
+              {changePassError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{changePassError}</div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setChangePassTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={changePassSubmitting}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {changePassSubmitting ? 'Changing...' : 'Change Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

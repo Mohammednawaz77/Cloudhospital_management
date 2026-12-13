@@ -457,4 +457,49 @@ export class UsersService {
 
     return { id: updated.id, ...data, roleChanged };
   }
+
+  async changeUserPassword(
+    userId: string,
+    newPassword: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    assertPasswordPolicy(newPassword, user.username);
+
+    const passwordHash = await argon2.hash(newPassword, {
+      type: argon2.argon2id,
+    });
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      }),
+      this.prisma.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_PASSWORD_CHANGED_BY_ADMIN',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { targetUsername: user.username },
+      ipAddress,
+    });
+
+    return { id: userId, passwordChanged: true };
+  }
 }

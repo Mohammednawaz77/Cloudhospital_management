@@ -47,6 +47,10 @@ const updateStatusSchema = z.object({
   isActive: z.boolean(),
 });
 
+const changePasswordSchema = z.object({
+  newPassword: z.string().min(8).max(128),
+});
+
 @Controller('users')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
 export class UsersController {
@@ -112,6 +116,18 @@ export class UsersController {
     return this.usersService.issuePasswordResetToken(id, actor.id, req.ip);
   }
 
+  @Post(':id/change-password')
+  @RequirePermissions('users:manage')
+  async changePassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(changePasswordSchema))
+    body: z.infer<typeof changePasswordSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.changeUserPassword(id, body.newPassword, actor.id, req.ip);
+  }
+
   @Get(':id/sessions')
   @RequirePermissions('users:manage')
   async listSessions(@Param('id', ParseUUIDPipe) id: string) {
@@ -154,6 +170,7 @@ registerOpenApiRoute({ method: 'patch', path: '/users/:id/status', summary: 'Act
 registerOpenApiRoute({ method: 'patch', path: '/users/:id', summary: 'Update user', tags: ['Users'], requestSchema: updateUserSchema });
 registerOpenApiRoute({ method: 'delete', path: '/users/:id', summary: 'Soft-delete user', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/change-password', summary: 'Set new password by admin', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/sessions', summary: 'List user sessions', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/revoke-sessions', summary: 'Revoke all user sessions', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/activity', summary: 'User audit activity', tags: ['Users'] });
