@@ -1,0 +1,22 @@
+# Render blueprint for CloudHospital.
+# A persistent disk is required so the SQLite database survives restarts.
+# Free instances do not support disks; use a paid instance for real use.
+services:
+  - type: web
+    name: cloudhospital
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /app/data/cloudhospital.db
+      - key: INITIAL_ADMIN_PASSWORD
+        generateValue: true
+    disk:
+      name: cloudhospital-data
+      mountPath: /app/data
+      sizeGB: 1
