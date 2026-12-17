@@ -1,0 +1,29 @@
+#!/bin/sh
+# Secret-scanning pre-commit hook (Phase 1 git hygiene).
+# Enable once per clone:  git config core.hooksPath .githooks
+# Scans STAGED content for credential-shaped strings. Exits 1 on hit.
+set -eu
+
+# Patterns that must never be committed (values intentionally generic).
+PATTERNS='CloudHosp@''Dev2026|password\s*[:=]\s*["'\''][^"'\'']{8,}|SESSION_SECRET\s*=\s*["'\''][^"'\'']{16,}|postgresql://[^[:space:]"'\'']+:[^[:space:]@"'\'']+@|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+
+HITS=$(git diff --cached --unified=0 --no-color | grep -E '^\+' | grep -vE '^\+\+\+' | grep -vE 'USER:PASSWORD|postgresql://\.\.\.|replace-with-' | grep -E "$PATTERNS" || true)
+
+if [ -n "$HITS" ]; then
+  echo "ERROR: possible secret detected in staged changes:" >&2
+  echo "$HITS" >&2
+  echo "Remove the secret (use env vars / .env.example placeholders) and retry." >&2
+  exit 1
+fi
+
+# Also block committing real .env files (defense in depth beyond .gitignore).
+for f in $(git diff --cached --name-only --diff-filter=A); do
+  case "$f" in
+    .env|.env.local|.env.production|.env.staging|*/.env|*.pem|*.key)
+      echo "ERROR: refusing to commit secret file: $f" >&2
+      exit 1
+      ;;
+  esac
+done
+
+exit 0

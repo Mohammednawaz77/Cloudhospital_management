@@ -1,0 +1,226 @@
+{
+  "generatedAt": "2026-12-10T12:34:25.511Z",
+  "generator": "backend/scripts/frozen-baseline.ts",
+  "tables": {
+    "users": {
+      "count": 14,
+      "sha256": "c7c858ea25852776ebab8b2417b91ba90b978b53f66545fcf8c7517ca2f40a5b"
+    },
+    "roles": {
+      "count": 10,
+      "sha256": "db8a1fc352d3ca1d4a9036e962b2e978bdfd229b5bc5067bd66c85f62b791d3f"
+    },
+    "permissions": {
+      "count": 32,
+      "sha256": "cd23549491561b787619f14f7b30a1c733a11e66976cd87428a6e769df7b7a0b"
+    },
+    "user_roles": {
+      "count": 14,
+      "sha256": "0b19563618dc712351931e824b726fbff28698d17f4cc38a6d855fae24460555"
+    },
+    "role_permissions": {
+      "count": 109,
+      "sha256": "32432fef56a924923988f8f16d7c0b8ff482e4b248740710851303ae888dc72d"
+    },
+    "sessions": {
+      "count": 74,
+      "sha256": "da2a5979a04b6589ef7b77530dccd0ac30cd8866f97cdef716ef379a3b67ff62"
+    },
+    "password_reset_tokens": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "hospital_settings": {
+      "count": 1,
+      "sha256": "7adf64ef0078e7773f86a0899adfb9b43d2635fed998644dfa711d86f1e5bb88"
+    },
+    "hospital_services": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "departments": {
+      "count": 6,
+      "sha256": "ab42f429f19d31e4b5fb615851541b37bb606ac79c25883dcd197f5694df2cb6"
+    },
+    "staff": {
+      "count": 5,
+      "sha256": "6d1ae3823ad0756ccde273582c8419b3390f915c43fb2ff747fd6a08000446d8"
+    },
+    "doctors": {
+      "count": 4,
+      "sha256": "43dc6f4a18d15b8d919a159e28a003ed3d132617ee9504686966bc9ae6a240eb"
+    },
+    "patients": {
+      "count": 5,
+      "sha256": "dccccc8951e33dabf362b45d918020a71dcf954315c7f44b71cc65b9846b5f0f"
+    },
+    "appointments": {
+      "count": 5,
+      "sha256": "5269f221cfdb331cb5ff699af2882b99b869764dd294274a51e42616b2a159dd"
+    },
+    "encounters": {
+      "count": 5,
+      "sha256": "22a472602d96980ce0c00b1adc1327b03710fc3d88b3d58f6325a3509887ac9d"
+    },
+    "consultations": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prescriptions": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prescription_items": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "wards": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "beds": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "admissions": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "vital_records": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "nursing_notes": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "medication_administrations": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "bed_allocations": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lab_categories": {
+      "count": 30,
+      "sha256": "83ca8c1d9497976fd09272c06aa08d97e1405dd39ca38812d61210c5c9216d6d"
+    },
+    "lab_tests": {
+      "count": 162,
+      "sha256": "d17fd54232299e9f148199a400a284d34cf1c2a23498f6873c48b324eacae5fd"
+    },
+    "lab_test_parameters": {
+      "count": 178,
+      "sha256": "749172a28ceeaa60965a1d32bc7941b23a18b9fe9bec6b9010fd0c70086cbec3"
+    },
+    "lab_orders": {
+      "count": 2,
+      "sha256": "f0f316aa44e9e6798673d5fd319a6ec14bb91df178be5152fbd4090fe676a031"
+    },
+    "lab_order_items": {
+      "count": 2,
+      "sha256": "f99c1f164caa3868975e1890fff1702ec4440bf93c0eba1266514a486f1befea"
+    },
+    "lab_samples": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lab_results": {
+      "count": 1,
+      "sha256": "3362b0152a4b1f902f0b5f5b7b0c0adecd61bd0aedb4008a197407ccb995d36d"
+    },
+    "lab_result_parameters": {
+      "count": 1,
+      "sha256": "c219ab5d4cb83af090caa4f24e9f5321deaa74ca4356c30315800a7be855bd4f"
+    },
+    "lab_verifications": {
+      "count": 1,
+      "sha256": "028e15d607c53438ccfa7e38469ef243f3d0c8477e19bb9a25c293b02636cff7"
+    },
+    "medicines": {
+      "count": 1,
+      "sha256": "dc5d7a569965f246069bbfb06bac8680ae61714c6539afc4161db52f67cf3a42"
+    },
+    "suppliers": {
+      "count": 1,
+      "sha256": "d45b63b6d32df208a7b92722fa5553b0b72ee130af1aedd62031c04c40fe03a1"
+    },
+    "purchase_orders": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "purchase_items": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "medicine_batches": {
+      "count": 1,
+      "sha256": "d70aa49ac88a64fbeb0608f69a1f93023a9b6f2ea7e113b9a65abab9fdaca709"
+    },
+    "stock_movements": {
+      "count": 2,
+      "sha256": "ef1cd0c640f613e8a6328ac3ceb88207b653fbd5f5c4d7bf1d1013464f6719f5"
+    },
+    "stock_adjustments": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pharmacy_sales": {
+      "count": 1,
+      "sha256": "21417b9c18e9748a88a4da1708fd83b4c073984e6a057c90e179d84965d21106"
+    },
+    "pharmacy_sale_items": {
+      "count": 1,
+      "sha256": "3d3768297bef116518cc2cfa609974d45b5edfc2b2d6cb102d798e989b43c3c8"
+    },
+    "sales_returns": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "payment_methods": {
+      "count": 4,
+      "sha256": "cb25456e160e327889a028fdd06436ae934291781417bf814f95619e4d850aa3"
+    },
+    "invoices": {
+      "count": 6,
+      "sha256": "36d94549fba749292ddfef7e3ed0be388bcc8cda11b2a50babf0e472c60e306a"
+    },
+    "invoice_items": {
+      "count": 6,
+      "sha256": "4873c2c7eff20527d8411e30d206c08a048f073bfe4bd2142b41bc5747ae9466"
+    },
+    "payments": {
+      "count": 5,
+      "sha256": "459123aeae8a86a8831a35b940ad458c231a6625b7586461cf98dff27a79bd1b"
+    },
+    "refunds": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "expenses": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "audit_logs": {
+      "count": 163,
+      "sha256": "5f4db171a70fb1a990128894e296e93db760a6ca57397e37ab125b27f531d630"
+    },
+    "system_settings": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "backup_logs": {
+      "count": 8,
+      "sha256": "37e93db0f19c4f10a8fb79a16fd906681adc1a21662de29f8952201bd52e156c"
+    },
+    "code_counters": {
+      "count": 3,
+      "sha256": "eb31e324e7374a5565e4efd4c8683757c56bf39698ed13a5b1cd535ed5b18db2"
+    },
+    "idempotency_keys": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}
