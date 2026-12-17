@@ -186,6 +186,23 @@ export class StaffService {
     });
   }
 
+  async listDoctorsLookup() {
+    const doctors = await this.prisma.doctor.findMany({
+      where: { staff: { status: 'ACTIVE', deletedAt: null } },
+      select: {
+        id: true,
+        staff: { select: { firstName: true, lastName: true } },
+        specialization: true,
+      },
+      orderBy: { staff: { firstName: 'asc' } },
+    });
+    return doctors.map((d) => ({
+      id: d.id,
+      displayName: `Dr. ${d.staff.firstName} ${d.staff.lastName}`,
+      specialization: d.specialization,
+    }));
+  }
+
   async createDoctor(
     input: {
       staffId: string;

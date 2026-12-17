@@ -102,7 +102,7 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
         </div>
 
         <div className="mt-3 space-y-4">
-          {order.items.map((item) => {
+          {[...order.items].sort((a, b) => a.labTest.name.localeCompare(b.labTest.name)).map((item) => {
             const latest = item.results[0];
             const verification = latest?.verifications?.[0];
             return (
