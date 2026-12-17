@@ -88,7 +88,7 @@ export class PdfService {
       doc.text(`Age / Gender: ${order.patient.ageYears ?? 'N/A'} yrs / ${order.patient.gender}   |   Phone: ${order.patient.phone}`);
       doc.moveDown(1);
 
-      for (const item of order.items) {
+      for (const item of [...order.items].sort((a, b) => a.labTest.name.localeCompare(b.labTest.name))) {
         doc.rect(40, doc.y, doc.page.width - 80, 22).fill('#EFF6FF');
         doc.fillColor('#0B1F3A').fontSize(11).font('Helvetica-Bold')
           .text(`${item.labTest.name} (${item.labTest.code}) - Sample: ${item.labTest.sampleType}`, 46, doc.y + 6);

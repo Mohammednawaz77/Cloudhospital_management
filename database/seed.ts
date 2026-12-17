@@ -1,6 +1,6 @@
-import '../backend/node_modules/dotenv/config';
-import * as argon2 from '../backend/node_modules/argon2';
-import { PrismaClient } from '../backend/node_modules/.prisma/client';
+import 'dotenv/config';
+import * as argon2 from 'argon2';
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -90,7 +90,7 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
     description: 'Sample collection, processing, and draft result entry.',
     permissions: [
       'dashboard:read', 'patients:read', 'lab:catalog_read', 'lab:sample_manage',
-      'lab:result_enter',
+      'lab:result_enter', 'doctors:read',
     ],
   },
   LAB_ADMIN: {
@@ -99,7 +99,7 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
     permissions: [
       'dashboard:read', 'patients:read', 'lab:catalog_read', 'lab:catalog_write',
       'lab:order_create', 'lab:sample_manage', 'lab:result_enter', 'lab:result_verify',
-      'reports:read',
+      'reports:read', 'doctors:read',
     ],
   },
   PHARMACIST: {
@@ -236,7 +236,6 @@ async function main() {
     { username: 'reception02', fullName: 'Rohan Sharma', email: 'reception02@cloudhospital.local', roleCode: 'RECEPTIONIST' },
     { username: 'doctor01', fullName: 'Dr. Ananya Rao', email: 'doctor01@cloudhospital.local', roleCode: 'DOCTOR' },
     { username: 'doctor02', fullName: 'Dr. Vikram Patel', email: 'doctor02@cloudhospital.local', roleCode: 'DOCTOR' },
-    { username: 'lab01', fullName: 'Kavita Iyer', email: 'lab01@cloudhospital.local', roleCode: 'LAB_TECHNICIAN' },
     { username: 'labadmin01', fullName: 'Dr. Suresh Kulkarni', email: 'labadmin01@cloudhospital.local', roleCode: 'LAB_ADMIN' },
     { username: 'pharmacy01', fullName: 'Deepak Verma', email: 'pharmacy01@cloudhospital.local', roleCode: 'PHARMACIST' },
     { username: 'inventory01', fullName: 'Neha Joshi', email: 'inventory01@cloudhospital.local', roleCode: 'INVENTORY_MANAGER' },

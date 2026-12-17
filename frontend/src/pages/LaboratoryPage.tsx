@@ -167,7 +167,6 @@ export function LaboratoryPage() {
     code: string;
     categoryId: string;
     sampleType: string;
-    price: string;
     isActive: boolean;
     parameters: Array<{
       id?: string;
@@ -187,7 +186,6 @@ export function LaboratoryPage() {
     code: '',
     categoryId: '',
     sampleType: 'Blood',
-    price: '0',
     isActive: true,
     parameters: []
   });
@@ -199,6 +197,9 @@ export function LaboratoryPage() {
   const [walkInPaymentMode, setWalkInPaymentMode] = useState<'PAY_LATER' | 'CASH' | 'UPI'>('PAY_LATER');
   const [walkInPaymentAmount, setWalkInPaymentAmount] = useState('');
   const [walkInPaymentRef, setWalkInPaymentRef] = useState('');
+  const [registeredPaymentMode, setRegisteredPaymentMode] = useState<'PAY_LATER' | 'CASH' | 'UPI'>('PAY_LATER');
+  const [registeredPaymentAmount, setRegisteredPaymentAmount] = useState('');
+  const [registeredPaymentRef, setRegisteredPaymentRef] = useState('');
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryMode, setEntryMode] = useState<'enter' | 'verify'>('enter');
@@ -227,7 +228,7 @@ export function LaboratoryPage() {
 
   const [tests, setTests] = useState<LabTest[]>([]);
   const [categories, setCategories] = useState<LabCategory[]>([]);
-  const [doctors, setDoctors] = useState<Array<{ id: string; name: string; specialization: string }>>([]);
+  const [doctors, setDoctors] = useState<Array<{ id: string; displayName: string; specialization: string }>>([]);
   const [catalogueLoaded, setCatalogueLoaded] = useState(false);
 
   const [entry, setEntry] = useState<LabOrder | null>(null);
@@ -236,9 +237,6 @@ export function LaboratoryPage() {
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
-
-  const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
-  const [priceValue, setPriceValue] = useState('');
 
   const [finance, setFinance] = useState<any | null>(null);
   const [patientWise, setPatientWise] = useState<any[]>([]);
@@ -250,7 +248,8 @@ export function LaboratoryPage() {
   const [selectedTests, setSelectedTests] = useState<string[]>([]);
   const [testSearch, setTestSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
-  const [walkInTestPrices, setWalkInTestPrices] = useState<Record<string, number>>({});
+  const [walkInTestPrices, setWalkInTestPrices] = useState<Record<string, number | undefined>>({});
+  const [registeredTestPrices, setRegisteredTestPrices] = useState<Record<string, number | undefined>>({});
 
   const [newTest, setNewTest] = useState({ categoryId: '', code: '', name: '', sampleType: 'Blood', price: '', parameters: [newParam()] });
 
@@ -306,7 +305,7 @@ export function LaboratoryPage() {
       const [t, c, d] = await Promise.allSettled([
         apiFetch<LabTest[]>('/laboratory/tests'),
         apiFetch<LabCategory[]>('/laboratory/categories'),
-        apiFetch<Array<{ id: string; name: string; specialization: string }>>('/doctors'),
+        apiFetch<Array<{ id: string; displayName: string; specialization: string }>>('/doctors/lookup'),
       ]);
       if (t.status === 'fulfilled') setTests(t.value);
       if (c.status === 'fulfilled') {
@@ -338,11 +337,9 @@ export function LaboratoryPage() {
 
   const selectedTestObjects = useMemo(() => tests.filter((t) => selectedTests.includes(t.id)), [tests, selectedTests]);
   const totalPrice = useMemo(() => {
-    if (orderMode === 'walkin') {
-      return selectedTestObjects.reduce((s, t) => s + (walkInTestPrices[t.id] ?? Number(t.price || 0)), 0);
-    }
-    return selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0);
-  }, [selectedTestObjects, orderMode, walkInTestPrices]);
+    const priceMap = orderMode === 'walkin' ? walkInTestPrices : registeredTestPrices;
+    return selectedTestObjects.reduce((s, t) => s + (priceMap[t.id] ?? 0), 0);
+  }, [selectedTestObjects, orderMode, walkInTestPrices, registeredTestPrices]);
   const filteredTests = useMemo(() => {
     const q = testSearch.trim().toLowerCase();
     const active = tests.filter((t) => t.isActive);
@@ -384,6 +381,12 @@ export function LaboratoryPage() {
     if (creatingOrder) return;
     setError(null); setMessage(null);
     if (selectedTests.length === 0) return setError('Select at least one test');
+    
+    // Validate all amounts are filled for both modes
+    const priceMap = orderMode === 'walkin' ? walkInTestPrices : registeredTestPrices;
+    const missingAmounts = selectedTests.some((id) => priceMap[id] === undefined);
+    if (missingAmounts) return setError('Please enter amount for all selected tests');
+    
     setCreatingOrder(true);
     try {
       if (orderMode === 'walkin') {
@@ -422,13 +425,34 @@ export function LaboratoryPage() {
         setWalkInTestPrices({});
       } else {
         if (!patientId) return setError('Select a patient');
-        const order = await apiFetch<SummaryOrder>('/laboratory/orders', {
+        const testPrices = selectedTests.map((id) => registeredTestPrices[id] ?? Number(tests.find((t) => t.id === id)?.price || 0));
+        const amount = registeredPaymentAmount.trim() ? Number(registeredPaymentAmount) : undefined;
+        if (amount !== undefined && (Number.isNaN(amount) || amount <= 0)) return setError('Enter a valid payment amount');
+        if (amount !== undefined && amount > totalPrice) return setError('Payment amount cannot exceed the lab bill amount');
+        const res = await apiFetch<{ order: SummaryOrder; payment?: { receiptNumber: string } | null }>('/laboratory/orders', {
           method: 'POST',
-          body: JSON.stringify({ patientId, doctorId: selectedDoctorId || undefined, priority: orderPriority, testIds: selectedTests }),
+          body: JSON.stringify({
+            patientId,
+            doctorId: selectedDoctorId || undefined,
+            priority: orderPriority,
+            testIds: selectedTests,
+            testPrices,
+            paymentMethodCode: registeredPaymentMode === 'PAY_LATER' ? null : registeredPaymentMode,
+            paymentAmount: amount,
+            referenceNo: registeredPaymentRef.trim() || undefined,
+          }),
         });
-        setMessage(`${order.orderNumber} created.`);
+        setMessage(
+          res.payment
+            ? `${res.order.orderNumber} created. Receipt ${res.payment.receiptNumber}.`
+            : `${res.order.orderNumber} created.`,
+        );
         setPatientId('');
         setSelectedDoctorId('');
+        setRegisteredTestPrices({});
+        setRegisteredPaymentAmount('');
+        setRegisteredPaymentRef('');
+        setRegisteredPaymentMode('PAY_LATER');
       }
       setSelectedTests([]); setTestSearch('');
       await loadWorklist(true);
@@ -483,7 +507,6 @@ export function LaboratoryPage() {
       code: '',
       categoryId: categories[0]?.id || '',
       sampleType: 'Blood',
-      price: '0',
       isActive: true,
       parameters: [{
         name: '',
@@ -507,7 +530,6 @@ export function LaboratoryPage() {
       code: t.code,
       categoryId: t.categoryId,
       sampleType: t.sampleType,
-      price: String(t.price),
       isActive: t.isActive,
       parameters: t.parameters.map((p) => ({
         id: p.id,
@@ -528,7 +550,7 @@ export function LaboratoryPage() {
   const cancelEditTest = () => {
     setEditingTestId(null);
     setEditForm({
-      name: '', code: '', categoryId: '', sampleType: 'Blood', price: '0', isActive: true, parameters: []
+      name: '', code: '', categoryId: '', sampleType: 'Blood', isActive: true, parameters: []
     });
   };
 
@@ -578,7 +600,6 @@ export function LaboratoryPage() {
           name: editForm.name,
           categoryId: editForm.categoryId,
           sampleType: editForm.sampleType,
-          price: Number(editForm.price),
           isActive: editForm.isActive,
           parameters: params
         })
@@ -615,7 +636,6 @@ export function LaboratoryPage() {
           code: editForm.code,
           categoryId: editForm.categoryId,
           sampleType: editForm.sampleType,
-          price: Number(editForm.price),
           isActive: editForm.isActive,
           parameters: params
         })
@@ -644,17 +664,6 @@ export function LaboratoryPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create category');
     }
-  };
-
-  const savePrice = async (id: string) => {
-    setError(null); setMessage(null);
-    const value = Number(priceValue);
-    if (Number.isNaN(value) || value < 0) { setError('Enter a valid price'); return; }
-    try {
-      await apiFetch(`/laboratory/tests/${id}`, { method: 'PATCH', body: JSON.stringify({ price: value }) });
-      setEditingPriceId(null); setMessage('Price updated.');
-      setCatalogueLoaded(false); await loadCatalogue();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to update price'); }
   };
 
   const selectOrder = async (id: string) => {
@@ -1234,6 +1243,64 @@ export function LaboratoryPage() {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Patient *</label>
+                    {orderMode === 'registered' ? (
+                      <Autocomplete<PatientOption>
+                        required value={patientId} onChange={setPatientId}
+                        fetchItems={(q) => apiFetch<PatientOption[]>(`/patients?search=${encodeURIComponent(q)}&limit=20`)}
+                        getId={(p) => p.id} getLabel={(p) => `${p.firstName} ${p.lastName}`}
+                        getSubLabel={(p) => `${p.patientCode} • ${p.phone}`} placeholder="Search patient by name, code, or phone..."
+                      />
+                    ) : (
+                      <div className="rounded-2xl border border-violet-100 bg-violet-50/50 p-4 space-y-3">
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">First Name *</label>
+                            <input required value={walkIn.firstName} onChange={(e) => setWalkIn({ ...walkIn, firstName: e.target.value })} placeholder="e.g. Ramesh" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Last Name *</label>
+                            <input required value={walkIn.lastName} onChange={(e) => setWalkIn({ ...walkIn, lastName: e.target.value })} placeholder="e.g. Kumar" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Age</label>
+                            <input type="number" min="0" max="130" value={walkIn.ageYears} onChange={(e) => setWalkIn({ ...walkIn, ageYears: e.target.value })} placeholder="Years" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Gender *</label>
+                            <select value={walkIn.gender} onChange={(e) => setWalkIn({ ...walkIn, gender: e.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25">
+                              <option>Male</option>
+                              <option>Female</option>
+                              <option>Other</option>
+                            </select>
+                          </div>
+                          <div className="md:col-span-2">
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mobile *</label>
+                            <input required inputMode="tel" value={walkIn.phone} onChange={(e) => setWalkIn({ ...walkIn, phone: e.target.value })} placeholder="10-digit mobile" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
+                          </div>
+                          <div className="md:col-span-3">
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Address / Note</label>
+                            <input value={walkIn.address} onChange={(e) => setWalkIn({ ...walkIn, address: e.target.value })} placeholder="Area, city (optional)" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Referring Doctor (optional)</label>
+                    <Autocomplete<{ id: string; displayName: string; specialization: string }>
+                      value={selectedDoctorId} onChange={setSelectedDoctorId}
+                      fetchItems={(q) => apiFetch<Array<{ id: string; displayName: string; specialization: string }>>(`/doctors/lookup?search=${encodeURIComponent(q)}`)}
+                      getId={(d) => d.id} getLabel={(d) => d.displayName} getSubLabel={(d) => d.specialization}
+                      placeholder="Search doctor by name or specialization..."
+                      allowEmpty={true}
+                      emptyLabel="Self / No referral"
+                    />
+                  </div>
+                </div>
+
                 <div className="max-w-md">
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Priority</label>
                   <select value={orderPriority} onChange={(e) => setOrderPriority(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30">
@@ -1242,69 +1309,6 @@ export function LaboratoryPage() {
                     <option value="STAT">STAT</option>
                   </select>
                 </div>
-
-                {orderMode === 'registered' && doctors.length > 0 && (
-                  <div className="max-w-md">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Referring Doctor (optional)</label>
-                    <select value={selectedDoctorId} onChange={(e) => setSelectedDoctorId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30">
-                      <option value="">Select referring doctor...</option>
-                      {doctors.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          Dr. {d.name} ({d.specialization})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {orderMode === 'registered' ? (
-                  <div className="max-w-md">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Patient *</label>
-                    <Autocomplete<PatientOption>
-                      required value={patientId} onChange={setPatientId}
-                      fetchItems={(q) => apiFetch<PatientOption[]>(`/patients?search=${encodeURIComponent(q)}&limit=20`)}
-                      getId={(p) => p.id} getLabel={(p) => `${p.firstName} ${p.lastName}`}
-                      getSubLabel={(p) => `${p.patientCode} • ${p.phone}`} placeholder="Search patient..."
-                    />
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-violet-100 bg-violet-50/50 p-4">
-                    <div className="mb-3 flex items-center gap-2">
-                      <span className="rounded-full bg-violet-600 px-2.5 py-1 text-[11px] font-bold text-white">Walk-in</span>
-                      <span className="text-xs text-slate-500">No hospital registration. Reports and collections will show this customer as Walk-in.</span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">First Name *</label>
-                        <input required value={walkIn.firstName} onChange={(e) => setWalkIn({ ...walkIn, firstName: e.target.value })} placeholder="e.g. Ramesh" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Last Name *</label>
-                        <input required value={walkIn.lastName} onChange={(e) => setWalkIn({ ...walkIn, lastName: e.target.value })} placeholder="e.g. Kumar" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Age</label>
-                        <input type="number" min="0" max="130" value={walkIn.ageYears} onChange={(e) => setWalkIn({ ...walkIn, ageYears: e.target.value })} placeholder="Years" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Gender *</label>
-                        <select value={walkIn.gender} onChange={(e) => setWalkIn({ ...walkIn, gender: e.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25">
-                          <option>Male</option>
-                          <option>Female</option>
-                          <option>Other</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Mobile *</label>
-                        <input required inputMode="tel" value={walkIn.phone} onChange={(e) => setWalkIn({ ...walkIn, phone: e.target.value })} placeholder="10-digit mobile" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
-                      </div>
-                      <div className="md:col-span-3">
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Address / Note</label>
-                        <input value={walkIn.address} onChange={(e) => setWalkIn({ ...walkIn, address: e.target.value })} placeholder="Area, city (optional)" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25" />
-                      </div>
-                    </div>
-                  </div>
-                )}
                 <div>
                   <input placeholder="Search tests..." value={testSearch} onChange={(e) => setTestSearch(e.target.value)} className="w-full md:w-96 px-3 py-2 rounded-lg border text-sm mb-3" />
                   <div className="space-y-2 max-h-96 overflow-y-auto border border-slate-100 rounded-lg p-3">
@@ -1340,26 +1344,27 @@ export function LaboratoryPage() {
                               <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} className="h-4 w-4 text-medical-600 border-slate-300 rounded focus:ring-medical-500" />
                               <span className="font-medium text-slate-800">{t.name}</span>
                               <span className="font-mono text-[11px] text-slate-400">({t.code})</span>
-                              {orderMode === 'walkin' ? (
+                              {selectedTests.includes(t.id) && (
                                 <div className="ml-auto flex items-center gap-2">
                                   <span className="text-xs text-slate-500">₹</span>
                                   <input
                                     type="number"
                                     min="0"
                                     step="0.01"
-                                    value={walkInTestPrices[t.id] ?? Number(t.price || 0)}
+                                    value={orderMode === 'walkin' ? (walkInTestPrices[t.id] ?? '') : (registeredTestPrices[t.id] ?? '')}
                                     onChange={(e) => {
-                                      const val = e.target.value === '' ? 0 : Number(e.target.value);
-                                      setWalkInTestPrices((prev) => ({ ...prev, [t.id]: val }));
+                                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                                      if (orderMode === 'walkin') {
+                                        setWalkInTestPrices((prev) => val !== undefined ? { ...prev, [t.id]: val } : { ...prev, [t.id]: undefined });
+                                      } else {
+                                        setRegisteredTestPrices((prev) => val !== undefined ? { ...prev, [t.id]: val } : { ...prev, [t.id]: undefined });
+                                      }
                                     }}
-                                    className="w-20 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-medical-500 focus:border-medical-500"
-                                    placeholder="Price"
+                                    className="w-24 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-medical-500 focus:border-medical-500"
+                                    placeholder="Amount"
+                                    required
                                   />
                                 </div>
-                              ) : (
-                                <span className="ml-auto text-xs font-semibold text-slate-600">
-                                  {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
-                                </span>
                               )}
                             </label>
                                 ))}
@@ -1372,43 +1377,65 @@ export function LaboratoryPage() {
                   </div>
                 </div>
                 {selectedTestObjects.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Selected test(s) include {selectedTestObjects.reduce((sum, t) => sum + t.parameters.length, 0)} parameter(s):
-                    </div>
-                    {selectedTestObjects.map((t) => (
-                      <div key={t.id} className="rounded-xl border border-medical-100 bg-medical-50/50 p-3">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <span className="text-sm font-semibold text-slate-800">{t.name}</span>
-                          <span className="font-mono text-[11px] text-slate-400">{t.code}</span>
-                          <span className="text-[11px] text-slate-500">
-                            {t.parameters.length} parameter{t.parameters.length === 1 ? '' : 's'}
-                            {t.sampleType ? ` · Sample: ${t.sampleType}` : ''}
-                          </span>
-                        </div>
-                        {t.parameters.length > 0 ? (
-                          <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
-                            {t.parameters.map((p) => (
-                              <li key={p.id} className="flex flex-wrap items-baseline gap-x-2">
-                                <span className="font-medium text-slate-700">{p.name}</span>
-                                {p.unit && <span>({p.unit})</span>}
-                                {(p.normalMin != null || p.normalMax != null) && (
-                                  <span>
-                                    Range: {p.normalMin ?? '—'}–{p.normalMax ?? '—'}
-                                  </span>
-                                )}
-                                {p.referenceRange && <span className="text-slate-500">Ref: {p.referenceRange}</span>}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-1 text-xs text-slate-400">No parameters defined for this test.</p>
-                        )}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Selected test(s) include {selectedTestObjects.reduce((sum, t) => sum + t.parameters.length, 0)} parameter(s):
                       </div>
-                    ))}
+                      <div className="text-lg font-bold text-medical-700">
+                        Order Total: {currency}{totalPrice.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {selectedTestObjects.map((t) => {
+                        const priceMap = orderMode === 'walkin' ? walkInTestPrices : registeredTestPrices;
+                        const amount = priceMap[t.id];
+                        return (
+                          <div key={t.id} className="rounded-xl border border-medical-100 bg-medical-50/50 p-3">
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-2">
+                              <span className="text-sm font-semibold text-slate-800">{t.name}</span>
+                              <span className="font-mono text-[11px] text-slate-400">{t.code}</span>
+                              <span className="text-[11px] text-slate-500">
+                                {t.parameters.length} parameter{t.parameters.length === 1 ? '' : 's'}
+                                {t.sampleType ? ` · Sample: ${t.sampleType}` : ''}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs font-semibold text-slate-600">Amount ({currency})</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={amount ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value === '' ? undefined : Number(e.target.value);
+                                  if (orderMode === 'walkin') {
+                                    setWalkInTestPrices((prev) => val !== undefined ? { ...prev, [t.id]: val } : { ...prev, [t.id]: undefined });
+                                  } else {
+                                    setRegisteredTestPrices((prev) => val !== undefined ? { ...prev, [t.id]: val } : { ...prev, [t.id]: undefined });
+                                  }
+                                }}
+                                className="w-28 px-2 py-1.5 rounded border border-slate-300 text-sm text-right focus:ring-medical-500 focus:border-medical-500"
+                                placeholder="Required"
+                                required
+                              />
+                              {amount !== undefined && amount > 0 && (
+                                <span className="text-sm font-semibold text-medical-700">{currency}{amount.toFixed(2)}</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {selectedTestObjects.some((t) => {
+                      const priceMap = orderMode === 'walkin' ? walkInTestPrices : registeredTestPrices;
+                      return priceMap[t.id] === undefined;
+                    }) && (
+                      <p className="text-xs text-amber-600">Please enter amount for all selected tests to enable order creation.</p>
+                    )}
                   </div>
                 )}
-                {orderMode === 'walkin' && (
+                {(orderMode === 'walkin' || orderMode === 'registered') && (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                     <div className="mb-3 flex items-center gap-2">
                       <Wallet className="h-4 w-4 text-medical-600" />
@@ -1417,56 +1444,109 @@ export function LaboratoryPage() {
                     </div>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                       <div className="flex gap-2 md:col-span-2">
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('PAY_LATER')}
-                          className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'PAY_LATER' ? 'border-medical-600 bg-medical-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          Pay Later
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('CASH')}
-                          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'CASH' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          <Banknote className="h-4 w-4" /> Cash
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('UPI')}
-                          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'UPI' ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          <CreditCard className="h-4 w-4" /> UPI
-                        </button>
+                        {orderMode === 'walkin' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setWalkInPaymentMode('PAY_LATER')}
+                              className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'PAY_LATER' ? 'border-medical-600 bg-medical-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              Pay Later
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWalkInPaymentMode('CASH')}
+                              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'CASH' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              <Banknote className="h-4 w-4" /> Cash
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWalkInPaymentMode('UPI')}
+                              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'UPI' ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              <CreditCard className="h-4 w-4" /> UPI
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setRegisteredPaymentMode('PAY_LATER')}
+                              className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-semibold ${registeredPaymentMode === 'PAY_LATER' ? 'border-medical-600 bg-medical-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              Pay Later
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRegisteredPaymentMode('CASH')}
+                              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${registeredPaymentMode === 'CASH' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              <Banknote className="h-4 w-4" /> Cash
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRegisteredPaymentMode('UPI')}
+                              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${registeredPaymentMode === 'UPI' ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
+                            >
+                              <CreditCard className="h-4 w-4" /> UPI
+                            </button>
+                          </>
+                        )}
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">Amount ({currency})</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={walkInPaymentMode === 'PAY_LATER'}
-                          value={walkInPaymentAmount}
-                          onChange={(e) => setWalkInPaymentAmount(e.target.value)}
-                          placeholder={totalPrice > 0 ? totalPrice.toFixed(2) : 'Full bill'}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
-                        />
+                        {orderMode === 'walkin' ? (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            disabled={walkInPaymentMode === 'PAY_LATER'}
+                            value={walkInPaymentAmount}
+                            onChange={(e) => setWalkInPaymentAmount(e.target.value)}
+                            placeholder={totalPrice > 0 ? totalPrice.toFixed(2) : 'Full bill'}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
+                          />
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            disabled={registeredPaymentMode === 'PAY_LATER'}
+                            value={registeredPaymentAmount}
+                            onChange={(e) => setRegisteredPaymentAmount(e.target.value)}
+                            placeholder={totalPrice > 0 ? totalPrice.toFixed(2) : 'Full bill'}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
+                          />
+                        )}
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">UPI Reference</label>
-                        <input
-                          disabled={walkInPaymentMode !== 'UPI'}
-                          value={walkInPaymentRef}
-                          onChange={(e) => setWalkInPaymentRef(e.target.value)}
-                          placeholder="Optional"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
-                        />
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          {orderMode === 'walkin' && walkInPaymentMode === 'UPI' ? 'UPI Reference' : registeredPaymentMode === 'UPI' ? 'UPI Reference' : 'Reference'}
+                        </label>
+                        {orderMode === 'walkin' ? (
+                          <input
+                            disabled={walkInPaymentMode !== 'UPI'}
+                            value={walkInPaymentRef}
+                            onChange={(e) => setWalkInPaymentRef(e.target.value)}
+                            placeholder="Optional"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
+                          />
+                        ) : (
+                          <input
+                            disabled={registeredPaymentMode !== 'UPI'}
+                            value={registeredPaymentRef}
+                            onChange={(e) => setRegisteredPaymentRef(e.target.value)}
+                            placeholder="Optional"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
+                          />
+                        )}
                       </div>
                     </div>
                     <p className="mt-2 text-[11px] text-slate-500">Leave amount blank to collect the full bill total of {currency}{totalPrice.toFixed(2)}.</p>
                   </div>
                 )}
-                {selectedTests.length > 0 && (
+                {selectedTests.length > 0 && orderMode === 'walkin' && (
                   <div className="flex items-center justify-between rounded-2xl bg-gradient-to-r from-medical-600 to-medical-500 p-4 text-white shadow-sm">
                     <span className="text-sm font-medium">{selectedTests.length} test(s) selected</span>
                     <span className="text-lg font-bold">Total: {currency}{totalPrice.toFixed(2)}</span>
@@ -1496,7 +1576,6 @@ export function LaboratoryPage() {
                     </select>
                     <input required placeholder="Test Code *" value={newTest.code} onChange={(e) => setNewTest({ ...newTest, code: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
                     <input required placeholder="Test Name *" value={newTest.name} onChange={(e) => setNewTest({ ...newTest, name: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
-                    <input required type="number" min="0" placeholder="Price *" value={newTest.price} onChange={(e) => setNewTest({ ...newTest, price: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
                     <input required placeholder="Sample Type *" value={newTest.sampleType} onChange={(e) => setNewTest({ ...newTest, sampleType: e.target.value })} className="px-3 py-2 rounded-lg border text-sm" />
                   </div>
                   <div className="space-y-2">
@@ -1517,7 +1596,7 @@ export function LaboratoryPage() {
                   <div className="px-5 py-3 border-b bg-slate-50 font-semibold text-sm">Tests ({tests.length})</div>
                   <table className="w-full text-sm text-left">
                     <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                      <tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Category</th><th className="px-4 py-2">Parameters</th><th className="px-4 py-2">Price</th><th className="px-4 py-2">Status</th>{canCatalogueWrite && <th className="px-4 py-2 text-right">Action</th>}</tr>
+                      <tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Category</th><th className="px-4 py-2">Parameters</th><th className="px-4 py-2">Status</th>{canCatalogueWrite && <th className="px-4 py-2 text-right">Action</th>}</tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {tests.map((t) => (
@@ -1526,19 +1605,6 @@ export function LaboratoryPage() {
                           <td className="px-4 py-2 font-medium">{t.name}</td>
                           <td className="px-4 py-2 text-xs">{categories.find((c) => c.id === t.categoryId)?.name}</td>
                           <td className="px-4 py-2 text-xs text-slate-500">{t.parameters.length} parameter(s)</td>
-                          <td className="px-4 py-2">
-                            {editingPriceId === t.id ? (
-                              <div className="flex items-center gap-1">
-                                <input autoFocus type="number" min="0" step="0.01" value={priceValue} onChange={(e) => setPriceValue(e.target.value)} className="w-24 px-2 py-1 rounded border text-sm" />
-                                <button onClick={() => savePrice(t.id)} className="text-xs font-semibold text-emerald-700">Save</button>
-                                <button onClick={() => setEditingPriceId(null)} className="text-xs text-slate-500">Cancel</button>
-                              </div>
-                            ) : Number(t.price) > 0 ? (
-                              <span className="inline-flex items-center gap-2">{currency}{t.price}{canCatalogueWrite && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(String(t.price)); }} className="text-xs font-medium text-medical-700">Edit</button>}</span>
-                            ) : (
-                              <span className="inline-flex items-center gap-2 text-red-600 text-xs">Not priced{canCatalogueWrite && <button onClick={() => { setEditingPriceId(t.id); setPriceValue(''); }} className="font-medium text-medical-700">Set</button>}</span>
-                            )}
-                          </td>
                           <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full text-xs ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span></td>
                           {canCatalogueWrite && <td className="px-4 py-2 text-right"><button onClick={() => toggleTestActive(t)} className="text-xs font-medium text-medical-700">{t.isActive ? 'Deactivate' : 'Activate'}</button></td>}
                         </tr>
@@ -1631,7 +1697,6 @@ export function LaboratoryPage() {
                           <th className="px-4 py-2.5 font-semibold">Test</th>
                           <th className="px-4 py-2.5 font-semibold">Sample</th>
                           <th className="px-4 py-2.5 font-semibold">Parameters</th>
-                          <th className="px-4 py-2.5 font-semibold">Price</th>
                           <th className="px-4 py-2.5 font-semibold">Status</th>
                           {canCatalogueWrite && <th className="px-4 py-2.5 text-right font-semibold">Actions</th>}
                         </tr>
@@ -1643,29 +1708,28 @@ export function LaboratoryPage() {
                               <td className="px-4 py-2.5 font-mono text-xs font-semibold text-medical-700">{t.code}</td>
                               <td className="px-4 py-2.5 font-medium text-slate-800">{t.name}</td>
                               <td className="px-4 py-2.5 text-xs text-slate-500">{t.sampleType}</td>
-                              <td className="px-4 py-2.5 text-xs text-slate-600">
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedCatalogParams((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-white"
-                                >
-                                  {t.parameters.length} parameter(s)
-                                  {expandedCatalogParams[t.id] ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                                </button>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedCatalogParams((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-white"
+                              >
+                                {t.parameters.length} parameter(s)
+                                {expandedCatalogParams[t.id] ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                              </button>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>
+                            </td>
+                            {canCatalogueWrite && (
+                              <td className="px-4 py-2.5 text-right">
+                                <button onClick={() => startEditTest(t)} className="text-xs font-semibold text-medical-700 hover:underline">Edit Details</button>
                               </td>
-                              <td className="px-4 py-2.5 font-semibold text-slate-800">{currency}{Number(t.price).toFixed(2)}</td>
-                              <td className="px-4 py-2.5">
-                                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${t.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>
-                              </td>
-                              {canCatalogueWrite && (
-                                <td className="px-4 py-2.5 text-right">
-                                  <button onClick={() => startEditTest(t)} className="text-xs font-semibold text-medical-700 hover:underline">Edit Details</button>
-                                </td>
-                              )}
+                            )}
                             </tr>
                             {expandedCatalogParams[t.id] && (
                               <tr>
-                                <td colSpan={canCatalogueWrite ? 7 : 6} className="bg-slate-50 px-4 py-3">
+                                <td colSpan={canCatalogueWrite ? 6 : 5} className="bg-slate-50 px-4 py-3">
                                   <div className="flex flex-wrap gap-1.5">
                                     {t.parameters.map((p) => (
                                       <span key={p.id} className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
@@ -1717,10 +1781,6 @@ export function LaboratoryPage() {
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">Sample Type *</label>
                         <input value={editForm.sampleType} onChange={(e) => setEditForm({ ...editForm, sampleType: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">Price ({currency}) *</label>
-                        <input type="number" min="0" step="0.01" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-semibold" />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">Status</label>
@@ -1837,10 +1897,6 @@ export function LaboratoryPage() {
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">Sample Type *</label>
                         <input value={editForm.sampleType} onChange={(e) => setEditForm({ ...editForm, sampleType: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">Price ({currency}) *</label>
-                        <input type="number" min="0" step="0.01" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm font-semibold" />
                       </div>
                     </div>
 
@@ -2029,6 +2085,66 @@ export function LaboratoryPage() {
                     )}
                   </div>
                 )}
+
+                {/* Patient-wise Collections Summary */}
+                {collections && (() => {
+                  const patientMap = new Map<string, { name: string; code: string; isWalkIn: boolean; phone: string; cash: number; upi: number; other: number; total: number; count: number }>();
+                  collections.ledger.forEach((row) => {
+                    const key = row.patientCode;
+                    const existing = patientMap.get(key) || { name: row.patientName, code: row.patientCode, isWalkIn: row.isWalkIn, phone: row.phone, cash: 0, upi: 0, other: 0, total: 0, count: 0 };
+                    if (row.kind === 'PAYMENT') {
+                      if (row.methodCode === 'CASH') existing.cash += row.amount;
+                      else if (row.methodCode === 'UPI') existing.upi += row.amount;
+                      else existing.other += row.amount;
+                      existing.total += row.amount;
+                      existing.count += 1;
+                    } else if (row.kind === 'REFUND') {
+                      existing.total += row.amount; // negative
+                    }
+                    patientMap.set(key, existing);
+                  });
+                  const patientRows = Array.from(patientMap.values()).sort((a, b) => b.total - a.total);
+                  return patientRows.length > 0 ? (
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                      <div className="border-b border-slate-100 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-800 flex items-center justify-between">
+                        Patient-wise Collections Summary ({patientRows.length})
+                        <span className="text-xs text-slate-500">Total: {currency}{patientRows.reduce((s, p) => s + p.total, 0).toFixed(2)}</span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[800px] text-left text-sm">
+                          <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                            <tr>
+                              <th className="px-4 py-3 font-semibold">Patient</th>
+                              <th className="px-4 py-3 font-semibold">Cash</th>
+                              <th className="px-4 py-3 font-semibold">UPI</th>
+                              <th className="px-4 py-3 font-semibold">Other</th>
+                              <th className="px-4 py-3 text-right font-semibold">Net Collected</th>
+                              <th className="px-4 py-3 text-right font-semibold">Payments</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {patientRows.map((p) => (
+                              <tr key={p.code} className="hover:bg-medical-50/40">
+                                <td className="px-4 py-3">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-medium text-slate-800">{p.name}</span>
+                                    {p.isWalkIn && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-600/20">Walk-in</span>}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">{p.code}{p.phone ? ` • ${p.phone}` : ''}</div>
+                                </td>
+                                <td className="tnum px-4 py-3 text-emerald-700 font-medium">{p.cash > 0 ? `${currency}${p.cash.toFixed(2)}` : '—'}</td>
+                                <td className="tnum px-4 py-3 text-sky-700 font-medium">{p.upi > 0 ? `${currency}${p.upi.toFixed(2)}` : '—'}</td>
+                                <td className="tnum px-4 py-3 text-slate-600 font-medium">{p.other > 0 ? `${currency}${p.other.toFixed(2)}` : '—'}</td>
+                                <td className="tnum px-4 py-3 text-right font-bold text-slate-900">{currency}{p.total.toFixed(2)}</td>
+                                <td className="tnum px-4 py-3 text-right text-slate-600">{p.count}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null;
+                })()}
 
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-100 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-800">
