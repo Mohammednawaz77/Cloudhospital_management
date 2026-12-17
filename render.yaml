@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: starter
     rootDir: .
-    buildCommand: npm install && npm run build
+    buildCommand: cd /opt/render/project && npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
