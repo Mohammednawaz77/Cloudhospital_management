@@ -67,6 +67,10 @@ const createOrderSchema = z.object({
   priority: z.enum(['ROUTINE', 'URGENT', 'STAT']).optional(),
   clinicalNote: z.string().optional(),
   testIds: z.array(z.string().uuid()).min(1),
+  testPrices: z.array(z.coerce.number().min(0)).optional(),
+  paymentMethodCode: z.enum(['CASH', 'UPI']).nullish(),
+  paymentAmount: z.coerce.number().positive().optional(),
+  referenceNo: z.string().max(80).optional(),
 });
 
 const createWalkInOrderSchema = z.object({

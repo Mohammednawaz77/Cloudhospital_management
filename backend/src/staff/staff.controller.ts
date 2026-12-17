@@ -89,6 +89,11 @@ export class StaffController {
     return this.staffService.createStaff(body, actor.id, req.ip);
   }
 
+  @Get('doctors/lookup')
+  async listDoctorsLookup() {
+    return this.staffService.listDoctorsLookup();
+  }
+
   @Get('doctors')
   @RequirePermissions('doctors:read')
   async listDoctors(@Query('departmentId') departmentId?: string) {
@@ -152,6 +157,7 @@ registerOpenApiRoute({ method: 'get', path: '/departments', summary: 'List depar
 registerOpenApiRoute({ method: 'post', path: '/departments', summary: 'Create department', tags: ['Staff'], requestSchema: createDepartmentSchema });
 registerOpenApiRoute({ method: 'get', path: '/staff', summary: 'List staff', tags: ['Staff'] });
 registerOpenApiRoute({ method: 'post', path: '/staff', summary: 'Create staff member', tags: ['Staff'], requestSchema: createStaffSchema });
+registerOpenApiRoute({ method: 'get', path: '/doctors/lookup', summary: 'List doctors for referral lookup (any signed-in staff)', tags: ['Staff'] });
 registerOpenApiRoute({ method: 'get', path: '/doctors', summary: 'List doctors', tags: ['Staff'] });
 registerOpenApiRoute({ method: 'post', path: '/doctors', summary: 'Create doctor profile', tags: ['Staff'], requestSchema: createDoctorSchema });
 registerOpenApiRoute({ method: 'delete', path: '/staff/:id', summary: 'Soft-delete staff member', tags: ['Staff'] });
