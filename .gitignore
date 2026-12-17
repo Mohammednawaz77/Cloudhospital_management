@@ -1,49 +1,5 @@
-# Dependencies
 node_modules/
-.pnp
-.pnp.js
-
-# Build outputs
-dist/
-build/
-.vite/
-
-# Environment variables
+client/dist/
+data/
 .env
-.env.local
-.env.*.local
-.env.production
-.env.staging
-backend/.env
-frontend/.env
-
-# Secrets & certificates
-*.pem
-*.key
-*.p12
-*.pfx
-.env.docker
-
-# Logs
-logs/
 *.log
-npm-debug.log*
-
-# OS & Editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-# Prisma & Database
-database/migrations/*.sql.bak
-deployment/backups/*.sql
-deployment/backups/*.dump
-deployment/backups/*.tar.gz
-deployment/backups/*.enc
-deployment/backups/*.json.gz
-deployment/nginx/certs/
-
-# Uploads & generated PDFs (runtime)
-backend/uploads/
-backend/tmp/
