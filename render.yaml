@@ -6,6 +6,7 @@ services:
     name: cloudhospital
     runtime: docker
     dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: starter
     healthCheckPath: /api/health
     envVars:
