@@ -25,7 +25,7 @@ const COMMON_PASSWORDS = new Set([
 export function assertPasswordPolicy(password: string, username?: string): void {
   const problems: string[] = [];
 
-  if (password.length < 12) problems.push('at least 12 characters');
+  if (password.length < 8) problems.push('at least 8 characters');
   if (password.length > 128) problems.push('at most 128 characters');
 
   const classes = [

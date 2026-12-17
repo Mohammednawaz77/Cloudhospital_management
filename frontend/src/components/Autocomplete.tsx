@@ -12,6 +12,9 @@ interface AutocompleteProps<T> {
   minChars?: number;
   debounceMs?: number;
   required?: boolean;
+  allowEmpty?: boolean;
+  emptyLabel?: string;
+  emptyValue?: string;
 }
 
 export function Autocomplete<T>({
@@ -25,6 +28,9 @@ export function Autocomplete<T>({
   minChars = 2,
   debounceMs = 250,
   required,
+  allowEmpty,
+  emptyLabel,
+  emptyValue = '',
 }: AutocompleteProps<T>) {
   const [text, setText] = useState('');
   const [items, setItems] = useState<T[]>([]);
@@ -96,6 +102,19 @@ export function Autocomplete<T>({
         <div className="absolute z-20 mt-1 w-full max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100">
           {loading && items.length === 0 && (
             <div className="px-3 py-2 text-sm text-slate-400">Searching...</div>
+          )}
+          {allowEmpty && (
+            <button
+              type="button"
+              onClick={() => {
+                setText(emptyLabel || '');
+                setOpen(false);
+                onChange(emptyValue);
+              }}
+              className="w-full text-left px-3 py-2 hover:bg-medical-50 text-sm flex items-center justify-between gap-2 border-b border-slate-100"
+            >
+              <span className="font-medium text-slate-800">{emptyLabel || 'None'}</span>
+            </button>
           )}
           {items.map((it) => (
             <button
