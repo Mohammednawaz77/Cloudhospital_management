@@ -352,14 +352,324 @@ async function main() {
     }
   }
 
+  console.log('Seeding lab categories and test catalogue...');
+
+  const LAB_CATALOGUE = [
+    {
+      category: 'Lipid Profile',
+      tests: [
+        { code: 'CHOL', test_name: 'Total Cholesterol', normal_reference_range: '< 200 Desirable', unit: 'mg/dL', price: 150 },
+        { code: 'TG', test_name: 'Triglycerides', normal_reference_range: '< 150', unit: 'mg/dL', price: 180 },
+        { code: 'HDL', test_name: 'High Density Lipoprotein', normal_reference_range: 'M >40 | F >50', unit: 'mg/dL', price: 200 },
+        { code: 'LDL', test_name: 'Low Density Lipoprotein', normal_reference_range: '< 100 Optimal', unit: 'mg/dL', price: 200 },
+        { code: 'VLDL', test_name: 'Very Low Density Lipoprotein', normal_reference_range: '5 - 40', unit: 'mg/dL', price: 150 },
+        { code: 'TC/HDL', test_name: 'Total Chol / HDL Ratio', normal_reference_range: '< 4.5', unit: 'Ratio', price: 100 },
+      ],
+    },
+    {
+      category: 'Liver Function Test (LFT)',
+      tests: [
+        { code: 'BIL-T', test_name: 'Bilirubin Total', normal_reference_range: '0.2 - 1.2', unit: 'mg/dL', price: 150 },
+        { code: 'BIL-D', test_name: 'Bilirubin Direct', normal_reference_range: '0.0 - 0.3', unit: 'mg/dL', price: 150 },
+        { code: 'BIL-I', test_name: 'Bilirubin Indirect', normal_reference_range: '0.1 - 0.9', unit: 'mg/dL', price: 150 },
+        { code: 'SGOT', test_name: 'SGOT / AST', normal_reference_range: '5 - 40', unit: 'U/L', price: 150 },
+        { code: 'SGPT', test_name: 'SGPT / ALT', normal_reference_range: '5 - 40', unit: 'U/L', price: 150 },
+        { code: 'ALP', test_name: 'Alkaline Phosphatase', normal_reference_range: '44 - 147', unit: 'U/L', price: 150 },
+        { code: 'GGT', test_name: 'Gamma Glutamyl Transferase', normal_reference_range: 'M: 9-48 | F: 7-32', unit: 'U/L', price: 200 },
+        { code: 'TP', test_name: 'Total Protein', normal_reference_range: '6.0 - 8.3', unit: 'g/dL', price: 150 },
+        { code: 'ALB', test_name: 'Albumin', normal_reference_range: '3.5 - 5.0', unit: 'g/dL', price: 150 },
+        { code: 'GLO', test_name: 'Globulin', normal_reference_range: '2.0 - 3.5', unit: 'g/dL', price: 150 },
+        { code: 'A/G', test_name: 'Albumin / Globulin Ratio', normal_reference_range: '1.0 - 2.0', unit: 'Ratio', price: 100 },
+      ],
+    },
+    {
+      category: 'Kidney Function Test (KFT)',
+      tests: [
+        { code: 'UREA', test_name: 'Blood Urea', normal_reference_range: '15 - 40', unit: 'mg/dL', price: 150 },
+        { code: 'BUN', test_name: 'Blood Urea Nitrogen', normal_reference_range: '7 - 20', unit: 'mg/dL', price: 150 },
+        { code: 'CREAT', test_name: 'Serum Creatinine', normal_reference_range: 'M: 0.7-1.3 | F: 0.6-1.1', unit: 'mg/dL', price: 180 },
+        { code: 'URIC', test_name: 'Uric Acid', normal_reference_range: 'M: 3.5-7.2 | F: 2.6-6.0', unit: 'mg/dL', price: 180 },
+        { code: 'eGFR', test_name: 'Estimated GFR', normal_reference_range: '> 90 Normal', unit: 'mL/min', price: 200 },
+      ],
+    },
+    {
+      category: 'Sugar Profile',
+      tests: [
+        { code: 'FBS', test_name: 'Fasting Blood Sugar', normal_reference_range: '70 - 100', unit: 'mg/dL', price: 100 },
+        { code: 'FUS', test_name: 'Fasting Urine Sugar', normal_reference_range: 'Negative / Nil', unit: '-', price: 80 },
+        { code: 'RBS', test_name: 'Random Blood Sugar', normal_reference_range: '70 - 140', unit: 'mg/dL', price: 100 },
+        { code: 'PPBS', test_name: 'Post Prandial Blood Sugar', normal_reference_range: '70 - 140', unit: 'mg/dL', price: 100 },
+        { code: 'PPUS', test_name: 'Post Prandial Urine Sugar', normal_reference_range: 'Negative / Nil', unit: '-', price: 80 },
+        { code: 'HBA1C', test_name: 'Glycated Haemoglobin', normal_reference_range: '4.0 - 5.6', unit: '%', price: 500 },
+        { code: 'GTT', test_name: 'Glucose Tolerance Test', normal_reference_range: '< 140 (2hr)', unit: 'mg/dL', price: 300 },
+      ],
+    },
+    {
+      category: 'Electrolyte + Minerals',
+      tests: [
+        { code: 'Na+', test_name: 'Sodium', normal_reference_range: '135 - 145', unit: 'mEq/L', price: 150 },
+        { code: 'K+', test_name: 'Potassium', normal_reference_range: '3.5 - 5.5', unit: 'mEq/L', price: 150 },
+        { code: 'Cl-', test_name: 'Chloride', normal_reference_range: '98 - 106', unit: 'mEq/L', price: 150 },
+        { code: 'HCO3', test_name: 'Bicarbonate', normal_reference_range: '22 - 28', unit: 'mEq/L', price: 150 },
+        { code: 'CAL', test_name: 'Calcium Total', normal_reference_range: '8.5 - 10.5', unit: 'mg/dL', price: 150 },
+        { code: 'PHOS', test_name: 'Phosphorus', normal_reference_range: '2.5 - 4.5', unit: 'mg/dL', price: 150 },
+        { code: 'MAG', test_name: 'Magnesium', normal_reference_range: '1.7 - 2.2', unit: 'mg/dL', price: 200 },
+        { code: 'ICAL', test_name: 'Ionised Calcium', normal_reference_range: '4.6 - 5.3', unit: 'mg/dL', price: 300 },
+      ],
+    },
+    {
+      category: 'CBC - Complete Blood Count - Part 1',
+      tests: [
+        { code: 'HB', test_name: 'Haemoglobin', normal_reference_range: 'M: 13-17 | F: 12-15.5', unit: 'g/dL', price: 100 },
+        { code: 'RBC', test_name: 'Red Blood Cell Count', normal_reference_range: 'M: 4.5-5.5 | F: 3.8-4.8', unit: 'mill/uL', price: 100 },
+        { code: 'WBC / TLC', test_name: 'Total Leucocyte Count', normal_reference_range: '4.0 - 11.0', unit: 'thou/uL', price: 100 },
+        { code: 'PLT', test_name: 'Platelet Count', normal_reference_range: '1.5 - 4.5 Lakh', unit: '/uL', price: 100 },
+        { code: 'PCV / HCT', test_name: 'Packed Cell Volume', normal_reference_range: 'M: 40-50 | F: 36-46', unit: '%', price: 100 },
+        { code: 'MCV', test_name: 'Mean Corpuscular Volume', normal_reference_range: '80 - 100', unit: 'fL', price: 100 },
+        { code: 'MCH', test_name: 'Mean Corpuscular Hb', normal_reference_range: '27 - 32', unit: 'pg', price: 100 },
+        { code: 'MCHC', test_name: 'Mean Corpuscular Hb Conc.', normal_reference_range: '32 - 36', unit: 'g/dL', price: 100 },
+        { code: 'RDW-CV', test_name: 'Red Cell Distribution Width', normal_reference_range: '11.5 - 14.5', unit: '%', price: 100 },
+        { code: 'RDW-SD', test_name: 'RDW - Standard Deviation', normal_reference_range: '39 - 46', unit: 'fL', price: 100 },
+        { code: 'MPV', test_name: 'Mean Platelet Volume', normal_reference_range: '7.5 - 11.5', unit: 'fL', price: 100 },
+        { code: 'PDW', test_name: 'Platelet Distribution Width', normal_reference_range: '9.0 - 17.0', unit: 'fL', price: 100 },
+        { code: 'PCT', test_name: 'Plateletcrit', normal_reference_range: '0.15 - 0.35', unit: '%', price: 100 },
+        { code: 'ESR', test_name: 'Erythrocyte Sedimentation Rate', normal_reference_range: 'M: 0-15 | F: 0-20', unit: 'mm/hr', price: 80 },
+      ],
+    },
+    {
+      category: 'CBC - Differential Count',
+      tests: [
+        { code: 'NEUT %', test_name: 'Neutrophils %', normal_reference_range: '40 - 70', unit: '%', price: 80 },
+        { code: 'LYMPH %', test_name: 'Lymphocytes %', normal_reference_range: '20 - 40', unit: '%', price: 80 },
+        { code: 'MONO %', test_name: 'Monocytes %', normal_reference_range: '2 - 8', unit: '%', price: 80 },
+        { code: 'EOS %', test_name: 'Eosinophils %', normal_reference_range: '1 - 6', unit: '%', price: 80 },
+        { code: 'BASO %', test_name: 'Basophils %', normal_reference_range: '0 - 1', unit: '%', price: 80 },
+        { code: 'NEUT #', test_name: 'Neutrophils Absolute', normal_reference_range: '2.0 - 7.0', unit: 'thou/uL', price: 80 },
+        { code: 'LYMPH #', test_name: 'Lymphocytes Absolute', normal_reference_range: '1.0 - 3.0', unit: 'thou/uL', price: 80 },
+        { code: 'MONO #', test_name: 'Monocytes Absolute', normal_reference_range: '0.2 - 1.0', unit: 'thou/uL', price: 80 },
+        { code: 'EOS #', test_name: 'Eosinophils Absolute', normal_reference_range: '0.02 - 0.50', unit: 'thou/uL', price: 80 },
+        { code: 'BASO #', test_name: 'Basophils Absolute', normal_reference_range: '0.0 - 0.10', unit: 'thou/uL', price: 80 },
+        { code: 'AEC', test_name: 'Absolute Eosinophil Count', normal_reference_range: '40 - 440', unit: '/uL', price: 80 },
+        { code: 'PS / PBS', test_name: 'Peripheral Smear', normal_reference_range: 'Normal Study', unit: '-', price: 100 },
+      ],
+    },
+    {
+      category: 'Urine Routine - Physical',
+      tests: [
+        { code: 'U-COL', test_name: 'Colour', normal_reference_range: 'Pale Yellow to Amber', unit: '-', price: 60 },
+        { code: 'U-APP', test_name: 'Appearance', normal_reference_range: 'Clear', unit: '-', price: 60 },
+        { code: 'U-SG', test_name: 'Specific Gravity', normal_reference_range: '1.005 - 1.030', unit: '-', price: 60 },
+        { code: 'U-PH', test_name: 'pH', normal_reference_range: '4.6 - 8.0', unit: '-', price: 60 },
+      ],
+    },
+    {
+      category: 'Urine Routine - Blood + Sugar + Albumin',
+      tests: [
+        { code: 'U-BLD', test_name: 'Urine Blood', normal_reference_range: 'Negative / Nil', unit: '-', price: 60 },
+        { code: 'U-SUGAR', test_name: 'Urine Sugar / Glucose', normal_reference_range: 'Negative / Nil', unit: '-', price: 60 },
+        { code: 'U-FUS', test_name: 'Fasting Urine Sugar', normal_reference_range: 'Negative / Nil', unit: '-', price: 60 },
+        { code: 'U-PPUS', test_name: 'PP Urine Sugar', normal_reference_range: 'Negative / Nil', unit: '-', price: 60 },
+        { code: 'U-ALB', test_name: 'Urine Albumin / Protein', normal_reference_range: 'Negative / Nil', unit: '-', price: 60 },
+        { code: 'U-KET', test_name: 'Ketone Bodies', normal_reference_range: 'Negative', unit: '-', price: 60 },
+        { code: 'U-BIL', test_name: 'Bilirubin', normal_reference_range: 'Negative', unit: '-', price: 60 },
+        { code: 'U-NIT', test_name: 'Nitrite', normal_reference_range: 'Negative', unit: '-', price: 60 },
+        { code: 'U-LEU', test_name: 'Leucocyte Esterase', normal_reference_range: 'Negative', unit: '-', price: 60 },
+      ],
+    },
+    {
+      category: 'Urine Routine - Microscopy',
+      tests: [
+        { code: 'U-PUS', test_name: 'Pus Cells / WBC', normal_reference_range: '0 - 5', unit: '/hpf', price: 60 },
+        { code: 'U-RBC', test_name: 'RBC', normal_reference_range: '0 - 2', unit: '/hpf', price: 60 },
+        { code: 'U-EPI', test_name: 'Epithelial Cells', normal_reference_range: 'Few / 0 - 5', unit: '/hpf', price: 60 },
+        { code: 'U-CAST', test_name: 'Casts', normal_reference_range: 'Nil / Absent', unit: '-', price: 60 },
+        { code: 'U-CRY', test_name: 'Crystals', normal_reference_range: 'Nil / Absent', unit: '-', price: 60 },
+        { code: 'U-BACT', test_name: 'Bacteria', normal_reference_range: 'Nil / Absent', unit: '-', price: 60 },
+        { code: 'U-YEAST', test_name: 'Yeast Cells', normal_reference_range: 'Nil / Absent', unit: '-', price: 60 },
+        { code: 'U-MUC', test_name: 'Mucus', normal_reference_range: 'Nil / Absent', unit: '-', price: 60 },
+      ],
+    },
+    {
+      category: 'Thyroid + Hormone Profile',
+      tests: [
+        { code: 'T3', test_name: 'Triiodothyronine Total', normal_reference_range: '80 - 200', unit: 'ng/dL', price: 300 },
+        { code: 'T4', test_name: 'Thyroxine Total', normal_reference_range: '5.0 - 12.0', unit: 'ug/dL', price: 300 },
+        { code: 'TSH', test_name: 'Thyroid Stimulating Hormone', normal_reference_range: '0.4 - 4.5', unit: 'uIU/mL', price: 350 },
+        { code: 'FT3', test_name: 'Free T3', normal_reference_range: '2.0 - 4.4', unit: 'pg/mL', price: 400 },
+        { code: 'FT4', test_name: 'Free T4', normal_reference_range: '0.9 - 1.7', unit: 'ng/dL', price: 400 },
+        { code: 'BHCG', test_name: 'Beta HCG - Pregnancy', normal_reference_range: '< 5 Non-Pregnant', unit: 'mIU/mL', price: 400 },
+        { code: 'PROL', test_name: 'Prolactin', normal_reference_range: 'F: 4-23 | M: 3-15', unit: 'ng/mL', price: 400 },
+        { code: 'FSH', test_name: 'Follicle Stimulating Hormone', normal_reference_range: 'F: 3-10 | M: 1-10', unit: 'mIU/mL', price: 400 },
+        { code: 'LH', test_name: 'Luteinizing Hormone', normal_reference_range: 'F: 2-12 | M: 1-9', unit: 'mIU/mL', price: 400 },
+        { code: 'TESTO', test_name: 'Testosterone Total', normal_reference_range: 'M: 300-1000 | F: 15-70', unit: 'ng/dL', price: 500 },
+      ],
+    },
+    {
+      category: 'Serology / Infection Profile',
+      tests: [
+        { code: 'HIV', test_name: 'HIV I & II', normal_reference_range: 'Non-Reactive', unit: '', price: 300 },
+        { code: 'HBSAG', test_name: 'Hepatitis B Surface Antigen', normal_reference_range: 'Non-Reactive', unit: '', price: 300 },
+        { code: 'HCV', test_name: 'Hepatitis C Virus', normal_reference_range: 'Non-Reactive', unit: '', price: 350 },
+        { code: 'VDRL', test_name: 'VDRL / Syphilis', normal_reference_range: 'Non-Reactive', unit: '', price: 200 },
+        { code: 'DENGUE', test_name: 'Dengue NS1 / IgG / IgM', normal_reference_range: 'Negative', unit: '', price: 500 },
+        { code: 'MALARIA', test_name: 'Malaria Antigen Pv / Pf', normal_reference_range: 'Negative', unit: '', price: 250 },
+        { code: 'WIDAL', test_name: 'Widal - Typhoid', normal_reference_range: '< 1:80', unit: '', price: 200 },
+        { code: 'CRP', test_name: 'C-Reactive Protein', normal_reference_range: '< 5.0', unit: 'mg/L', price: 300 },
+        { code: 'ASO', test_name: 'ASO Titre', normal_reference_range: '< 200', unit: 'IU/mL', price: 300 },
+        { code: 'RA', test_name: 'Rheumatoid Factor RA', normal_reference_range: '< 14', unit: 'IU/mL', price: 300 },
+        { code: 'KOH', test_name: 'KOH Mount - Fungus', normal_reference_range: 'No Fungal Elements', unit: '-', price: 150 },
+        { code: 'COVID', test_name: 'COVID RT-PCR / Antigen', normal_reference_range: 'Negative', unit: '', price: 800 },
+      ],
+    },
+    {
+      category: 'Coagulation',
+      tests: [
+        { code: 'BT', test_name: 'Bleeding Time', normal_reference_range: '2 - 7', unit: 'min', price: 100 },
+        { code: 'CT', test_name: 'Clotting Time', normal_reference_range: '5 - 10', unit: 'min', price: 100 },
+        { code: 'PT', test_name: 'Prothrombin Time', normal_reference_range: '11 - 13.5', unit: 'sec', price: 200 },
+        { code: 'INR', test_name: 'INR', normal_reference_range: '0.8 - 1.2', unit: '-', price: 200 },
+        { code: 'APTT', test_name: 'APTT', normal_reference_range: '30 - 40', unit: 'sec', price: 250 },
+      ],
+    },
+    {
+      category: 'Stool Routine (Page 11)',
+      tests: [
+        { code: 'STOOL-R', test_name: 'Stool Routine', normal_reference_range: 'Normal', unit: '-', price: 100 },
+        { code: 'STOOL-OVA', test_name: 'Ova / Cyst', normal_reference_range: 'Absent', unit: '-', price: 100 },
+        { code: 'STOOL-OB', test_name: 'Occult Blood', normal_reference_range: 'Negative', unit: '-', price: 100 },
+        { code: 'STOOL-C/S', test_name: 'Stool Culture', normal_reference_range: 'No Growth', unit: '-', price: 400 },
+      ],
+    },
+    {
+      category: 'Semen Analysis',
+      tests: [
+        { code: 'SEMEN', test_name: 'Semen Analysis', normal_reference_range: 'See Report', unit: '-', price: 300 },
+        { code: 'SPERM', test_name: 'Sperm Count', normal_reference_range: '> 15 Million / mL', unit: 'mill/mL', price: 250 },
+      ],
+    },
+    {
+      category: 'Vitamin + Cardiac + Enzyme',
+      tests: [
+        { code: 'VITD', test_name: 'Vitamin D Total', normal_reference_range: '30 - 100', unit: 'ng/mL', price: 800 },
+        { code: 'B12', test_name: 'Vitamin B12', normal_reference_range: '200 - 900', unit: 'pg/mL', price: 600 },
+        { code: 'FOL', test_name: 'Folic Acid', normal_reference_range: '3.0 - 17.0', unit: 'ng/mL', price: 500 },
+        { code: 'FERR', test_name: 'Ferritin', normal_reference_range: 'M: 30-400 | F: 13-150', unit: 'ng/mL', price: 500 },
+        { code: 'IRON', test_name: 'Serum Iron', normal_reference_range: 'M: 65-175 | F: 50-170', unit: 'ug/dL', price: 300 },
+        { code: 'TIBC', test_name: 'Total Iron Binding Capacity', normal_reference_range: '250 - 450', unit: 'ug/dL', price: 300 },
+        { code: 'AMY', test_name: 'Amylase', normal_reference_range: '30 - 110', unit: 'U/L', price: 250 },
+        { code: 'LIP', test_name: 'Lipase', normal_reference_range: '0 - 160', unit: 'U/L', price: 250 },
+        { code: 'CPK', test_name: 'CPK / CK Total', normal_reference_range: 'M: 39-308 | F: 26-192', unit: 'U/L', price: 300 },
+        { code: 'CKMB', test_name: 'CK-MB', normal_reference_range: '0 - 25', unit: 'U/L', price: 400 },
+        { code: 'TROP-I', test_name: 'Troponin I', normal_reference_range: '< 0.04', unit: 'ng/mL', price: 600 },
+        { code: 'LDH', test_name: 'LDH', normal_reference_range: '140 - 280', unit: 'U/L', price: 200 },
+      ],
+    },
+    {
+      category: 'Blood Group - ABO / Rh',
+      tests: [
+        { code: 'ABO', test_name: 'ABO Blood Group', normal_reference_range: 'A / B / AB / O', unit: '', price: 100 },
+        { code: 'Rh', test_name: 'Rh Factor - D Antigen', normal_reference_range: 'Positive / Negative', unit: '', price: 100 },
+        { code: 'BG', test_name: 'Blood Group ABO + Rh', normal_reference_range: 'A+ / A- / B+ / B- / AB+ / AB- / O+ / O-', unit: '', price: 150 },
+        { code: 'DU', test_name: 'Du Test / Weak D', normal_reference_range: 'Positive / Negative', unit: '', price: 200 },
+        { code: 'CROSS', test_name: 'Cross Match', normal_reference_range: 'Compatible / Incompatible', unit: '', price: 300 },
+        { code: 'ICT', test_name: 'Indirect Coombs Test', normal_reference_range: 'Negative / Positive', unit: '', price: 300 },
+        { code: 'DCT', test_name: 'Direct Coombs Test', normal_reference_range: 'Negative / Positive', unit: '', price: 300 },
+      ],
+    },
+    {
+      category: 'Weil Felix Test - Welfelix',
+      tests: [
+        { code: 'WF', test_name: 'Weil Felix Test', normal_reference_range: 'Negative / < 1:80', unit: '', price: 300 },
+        { code: 'OX19', test_name: 'Proteus OX19', normal_reference_range: '< 1:80', unit: '', price: 200 },
+        { code: 'OX2', test_name: 'Proteus OX2', normal_reference_range: '< 1:80', unit: '', price: 200 },
+        { code: 'OXK', test_name: 'Proteus OXK', normal_reference_range: '< 1:80', unit: '', price: 200 },
+        { code: 'OX19-T', test_name: 'OX19 Titre', normal_reference_range: '1:80 = Borderline', unit: '', price: 150 },
+        { code: 'OX2-T', test_name: 'OX2 Titre', normal_reference_range: '1:80 = Borderline', unit: '', price: 150 },
+        { code: 'OXK-T', test_name: 'OXK Titre', normal_reference_range: '1:80 = Borderline', unit: '', price: 150 },
+      ],
+    },
+    {
+      category: 'Stool Routine - Physical',
+      tests: [
+        { code: 'S-COL', test_name: 'Colour', normal_reference_range: 'Brown', unit: '-', price: 60 },
+        { code: 'S-CONS', test_name: 'Consistency', normal_reference_range: 'Formed / Semi-solid', unit: '-', price: 60 },
+        { code: 'S-MUC', test_name: 'Mucus', normal_reference_range: 'Absent', unit: '-', price: 60 },
+        { code: 'S-BLD', test_name: 'Blood', normal_reference_range: 'Absent', unit: '-', price: 60 },
+      ],
+    },
+    {
+      category: 'Stool Routine - Chemical',
+      tests: [
+        { code: 'S-OB', test_name: 'Occult Blood', normal_reference_range: 'Negative', unit: '-', price: 100 },
+        { code: 'S-PH', test_name: 'pH', normal_reference_range: '6.0 - 7.5', unit: '-', price: 60 },
+        { code: 'S-RED', test_name: 'Reducing Substance', normal_reference_range: 'Negative', unit: '-', price: 60 },
+      ],
+    },
+    {
+      category: 'Stool Routine - Microscopy',
+      tests: [
+        { code: 'S-PUS', test_name: 'Pus Cells', normal_reference_range: '0 - 2', unit: '/hpf', price: 60 },
+        { code: 'S-RBC', test_name: 'RBC', normal_reference_range: '0 - 2', unit: '/hpf', price: 60 },
+        { code: 'S-OVA', test_name: 'Ova / Eggs', normal_reference_range: 'Absent', unit: '-', price: 60 },
+        { code: 'S-CYST', test_name: 'Cyst', normal_reference_range: 'Absent', unit: '-', price: 60 },
+        { code: 'S-LARVA', test_name: 'Larva / Worm', normal_reference_range: 'Absent', unit: '-', price: 60 },
+        { code: 'S-YEAST', test_name: 'Yeast Cells', normal_reference_range: 'Absent', unit: '-', price: 60 },
+        { code: 'S-FAT', test_name: 'Fat Globules', normal_reference_range: 'Few', unit: '-', price: 60 },
+        { code: 'S-VEG', test_name: 'Vegetable Cells', normal_reference_range: 'Few', unit: '-', price: 60 },
+        { code: 'S-C/S', test_name: 'Stool Culture', normal_reference_range: 'No Growth', unit: '-', price: 400 },
+      ],
+    },
+  ];
+
+  function parseRange(rangeStr: string): { min: number | null; max: number | null; isQualitative: boolean; referenceRange: string } {
+    const str = rangeStr.trim();
+    const qualitativeKeywords = ['Negative', 'Non-Reactive', 'Absent', 'Nil', 'No Growth', 'No Fungal Elements', 'Compatible', 'Incompatible', 'Positive', 'Borderline', 'See Report', 'Normal Study'];
+    const isQualitative = qualitativeKeywords.some(kw => str.toLowerCase().includes(kw.toLowerCase())) && !str.match(/^[<>]/);
+    if (isQualitative) {
+      return { min: null, max: null, isQualitative: true, referenceRange: str };
+    }
+    const lessMatch = str.match(/^<\s*([\d.]+)/);
+    if (lessMatch) {
+      return { min: null, max: parseFloat(lessMatch[1]), isQualitative: false, referenceRange: str };
+    }
+    const greaterMatch = str.match(/^>\s*([\d.]+)/);
+    if (greaterMatch) {
+      return { min: parseFloat(greaterMatch[1]), max: null, isQualitative: false, referenceRange: str };
+    }
+    const rangeMatch = str.match(/^([\d.]+)\s*-\s*([\d.]+)/);
+    if (rangeMatch) {
+      return { min: parseFloat(rangeMatch[1]), max: parseFloat(rangeMatch[2]), isQualitative: false, referenceRange: str };
+    }
+    return { min: null, max: null, isQualitative: true, referenceRange: str };
+  }
+
+  function parseGenderSpecificRange(rangeStr: string): { maleMin: number | null; maleMax: number | null; femaleMin: number | null; femaleMax: number | null; referenceRange: string } {
+    const str = rangeStr.trim();
+    const maleRangeMatch = str.match(/M:\s*([\d.]+)\s*-\s*([\d.]+)/i);
+    const femaleRangeMatch = str.match(/F:\s*([\d.]+)\s*-\s*([\d.]+)/i);
+    const maleGreaterMatch = str.match(/M\s*>\s*([\d.]+)/i);
+    const femaleGreaterMatch = str.match(/F\s*>\s*([\d.]+)/i);
+    const maleLessMatch = str.match(/M\s*<\s*([\d.]+)/i);
+    const femaleLessMatch = str.match(/F\s*<\s*([\d.]+)/i);
+    let maleMin = maleRangeMatch ? parseFloat(maleRangeMatch[1]) : (maleGreaterMatch ? parseFloat(maleGreaterMatch[1]) : null);
+    let maleMax = maleRangeMatch ? parseFloat(maleRangeMatch[2]) : (maleLessMatch ? parseFloat(maleLessMatch[1]) : null);
+    let femaleMin = femaleRangeMatch ? parseFloat(femaleRangeMatch[1]) : (femaleGreaterMatch ? parseFloat(femaleGreaterMatch[1]) : null);
+    let femaleMax = femaleRangeMatch ? parseFloat(femaleRangeMatch[2]) : (femaleLessMatch ? parseFloat(femaleLessMatch[1]) : null);
+    return { maleMin, maleMax, femaleMin, femaleMax, referenceRange: str };
+  }
+
+  function generateCategoryCode(name: string): string {
+    return name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').substring(0, 30);
+  }
+
   const hemaCat = await prisma.labCategory.upsert({
     where: { code: 'HEMA' },
-    update: {},
+    update: { name: 'Hematology' },
     create: { code: 'HEMA', name: 'Hematology' },
   });
   const bioCat = await prisma.labCategory.upsert({
     where: { code: 'BIOCHEM' },
-    update: {},
+    update: { name: 'Biochemistry' },
     create: { code: 'BIOCHEM', name: 'Biochemistry' },
   });
 
@@ -375,6 +685,95 @@ async function main() {
     const exists = await prisma.labCategory.findUnique({ where: { name: c.name } });
     if (!exists) {
       await prisma.labCategory.create({ data: c }).catch(() => undefined);
+    }
+  }
+
+  for (const catData of LAB_CATALOGUE) {
+    const catCode = generateCategoryCode(catData.category);
+    const category = await prisma.labCategory.upsert({
+      where: { code: catCode },
+      update: { name: catData.category },
+      create: { code: catCode, name: catData.category, description: `Lab test catalogue: ${catData.category}` },
+    });
+
+    for (const test of catData.tests) {
+      const existingTest = await prisma.labTest.findUnique({ where: { code: test.code } });
+      if (existingTest) {
+        await prisma.labTest.update({
+          where: { code: test.code },
+          data: {
+            name: test.test_name,
+            categoryId: category.id,
+            sampleType: 'Blood',
+            price: test.price,
+            isActive: true,
+          },
+        });
+        await prisma.labTestParameter.deleteMany({ where: { labTestId: existingTest.id } });
+        await createLabTestParameters(prisma, existingTest.id, test);
+      } else {
+        const labTest = await prisma.labTest.create({
+          data: {
+            code: test.code,
+            name: test.test_name,
+            categoryId: category.id,
+            sampleType: 'Blood',
+            price: test.price,
+            isActive: true,
+          },
+        });
+        await createLabTestParameters(prisma, labTest.id, test);
+      }
+    }
+  }
+
+  console.log('Lab test catalogue seeded.');
+
+  async function createLabTestParameters(prisma: any, labTestId: string, test: any) {
+    const rangeStr = test.normal_reference_range;
+    const hasGenderSpecific = /\bM\s*[:<>]\b/.test(rangeStr) && /\bF\s*[:<>]\b/.test(rangeStr);
+
+    if (hasGenderSpecific) {
+      const parsed = parseGenderSpecificRange(rangeStr);
+      if (parsed.maleMin !== null || parsed.maleMax !== null) {
+        await prisma.labTestParameter.create({
+          data: {
+            labTestId,
+            name: `${test.test_name} (Male)`,
+            unit: test.unit || null,
+            referenceRange: parsed.referenceRange,
+            normalMin: parsed.maleMin,
+            normalMax: parsed.maleMax,
+            displayOrder: 1,
+          },
+        });
+      }
+      if (parsed.femaleMin !== null || parsed.femaleMax !== null) {
+        await prisma.labTestParameter.create({
+          data: {
+            labTestId,
+            name: `${test.test_name} (Female)`,
+            unit: test.unit || null,
+            referenceRange: parsed.referenceRange,
+            normalMin: parsed.femaleMin,
+            normalMax: parsed.femaleMax,
+            displayOrder: 2,
+          },
+        });
+      }
+    } else {
+      const parsed = parseRange(rangeStr);
+      await prisma.labTestParameter.create({
+        data: {
+          labTestId,
+          name: test.test_name,
+          unit: test.unit || null,
+          referenceRange: parsed.referenceRange,
+          normalMin: parsed.min,
+          normalMax: parsed.max,
+          displayOrder: 1,
+        },
+      });
     }
   }
 
