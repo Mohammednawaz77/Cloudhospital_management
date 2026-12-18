@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X } from 'lucide-react';
+import { History, KeyRound, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX, X, Edit } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { ConfirmDialog } from '../components/ui/Dialog';
 
@@ -62,6 +62,14 @@ export function UsersPage() {
   } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<UserRecord | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [editTarget, setEditTarget] = useState<UserRecord | null>(null);
+  const [editUsername, setEditUsername] = useState('');
+  const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editRoleCode, setEditRoleCode] = useState('');
+  const [editPassword, setEditPassword] = useState('');
+  const [editing, setEditing] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -152,6 +160,48 @@ export function UsersPage() {
   };
 
   const handleRemove = (user: UserRecord) => setRemoveTarget(user);
+
+  const handleEdit = (user: UserRecord) => {
+    setEditTarget(user);
+    setEditUsername(user.username);
+    setEditFullName(user.fullName);
+    setEditEmail(user.email ?? '');
+    setEditPhone(user.phone ?? '');
+    setEditRoleCode(user.roles[0]?.code ?? '');
+    setEditPassword('');
+    setError(null);
+  };
+
+  const doEdit = async () => {
+    if (!editTarget || editing) return;
+    setEditing(true);
+    setError(null);
+    try {
+      const body: Record<string, any> = {};
+      if (editUsername !== editTarget.username) body.username = editUsername;
+      if (editFullName !== editTarget.fullName) body.fullName = editFullName;
+      if (editEmail !== (editTarget.email ?? '')) body.email = editEmail || undefined;
+      if (editPhone !== (editTarget.phone ?? '')) body.phone = editPhone || undefined;
+      if (editRoleCode !== editTarget.roles[0]?.code) body.roleCode = editRoleCode;
+      if (editPassword) body.password = editPassword;
+
+      if (Object.keys(body).length === 0) {
+        setEditTarget(null);
+        return;
+      }
+
+      await apiFetch(`/users/${editTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+      setEditTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update user');
+    } finally {
+      setEditing(false);
+    }
+  };
 
   const doRemove = async () => {
     if (!removeTarget || removing) return;
@@ -394,6 +444,14 @@ export function UsersPage() {
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
                       <button
+                        onClick={() => handleEdit(u)}
+                        title="Edit user details"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-blue-200 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
                         onClick={() => handleResetPassword(u)}
                         title="Issue single-use password reset token"
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -486,6 +544,119 @@ export function UsersPage() {
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {editTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md">
+            <div className="px-5 py-4 border-b flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">Edit User — @{editTarget.username}</h3>
+              <button
+                onClick={() => setEditTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void doEdit();
+              }}
+              className="p-5 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Username *
+                </label>
+                <input
+                  required
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Full Name *
+                </label>
+                <input
+                  required
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="user@cloudhospital.local"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Phone
+                </label>
+                <input
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Role *
+                </label>
+                <select
+                  value={editRoleCode}
+                  onChange={(e) => setEditRoleCode(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.code}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  New Password (min 8 chars, leave blank to keep)
+                </label>
+                <input
+                  type="password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  minLength={8}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                <button
+                  type="submit"
+                  disabled={editing}
+                  className="px-4 py-2 rounded-lg bg-medical-600 hover:bg-medical-700 text-white text-sm font-semibold"
+                >
+                  {editing ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

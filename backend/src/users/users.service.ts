@@ -141,6 +141,109 @@ export class UsersService {
     };
   }
 
+  async updateUser(
+    userId: string,
+    input: {
+      username?: string;
+      fullName?: string;
+      email?: string;
+      phone?: string;
+      password?: string;
+      roleCode?: string;
+    },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (userId === actorId && input.roleCode) {
+      throw new BadRequestException('You cannot change your own role');
+    }
+
+    const updates: Record<string, any> = {};
+    if (input.username !== undefined) {
+      const username = input.username.trim().toLowerCase();
+      const existing = await this.prisma.user.findUnique({ where: { username } });
+      if (existing && existing.id !== userId) {
+        throw new ConflictException(`Username "${username}" already exists`);
+      }
+      updates.username = username;
+    }
+    if (input.fullName !== undefined) updates.fullName = input.fullName.trim();
+    if (input.email !== undefined) updates.email = input.email?.trim() || null;
+    if (input.phone !== undefined) updates.phone = input.phone?.trim() || null;
+
+    let role: { id: string; code: string; name: string } | null = null;
+    if (input.roleCode !== undefined) {
+      role = await this.prisma.role.findUnique({ where: { code: input.roleCode } });
+      if (!role) {
+        throw new BadRequestException(`Unknown role "${input.roleCode}"`);
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.user.update({ where: { id: userId }, data: updates });
+      if (role) {
+        await tx.userRole.upsert({
+          where: { userId_roleId: { userId, roleId: role.id } },
+          update: { roleId: role.id },
+          create: { userId, roleId: role.id },
+        });
+        const oldRoles = await tx.userRole.findMany({ where: { userId } });
+        for (const ur of oldRoles) {
+          if (ur.roleId !== role.id) {
+            await tx.userRole.delete({ where: { userId_roleId: { userId, roleId: ur.roleId } } });
+          }
+        }
+      }
+      return res;
+    });
+
+    if (input.password) {
+      assertPasswordPolicy(input.password, updated.username);
+      const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: false },
+      });
+      await this.prisma.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_UPDATED',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { fields: Object.keys(input) },
+      ipAddress,
+    });
+
+    const finalUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true, username: true, fullName: true, email: true, phone: true,
+        isActive: true, mustChangePassword: true,
+        userRoles: { include: { role: { select: { id: true, code: true, name: true } } } },
+      },
+    });
+
+    return {
+      id: finalUser!.id,
+      username: finalUser!.username,
+      fullName: finalUser!.fullName,
+      email: finalUser!.email,
+      phone: finalUser!.phone,
+      isActive: finalUser!.isActive,
+      roles: finalUser!.userRoles.map((ur) => ur.role),
+    };
+  }
+
   async updateUserStatus(
     userId: string,
     isActive: boolean,

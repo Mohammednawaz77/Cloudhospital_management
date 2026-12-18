@@ -37,6 +37,15 @@ const updateStatusSchema = z.object({
   isActive: z.boolean(),
 });
 
+const updateUserSchema = z.object({
+  username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/).optional(),
+  fullName: z.string().min(2).max(120).optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  phone: z.string().max(30).optional(),
+  password: z.string().min(8).max(128).optional(),
+  roleCode: z.string().min(2).max(50).optional(),
+});
+
 @Controller('users')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
 export class UsersController {
@@ -80,6 +89,18 @@ export class UsersController {
       actor.id,
       req.ip,
     );
+  }
+
+  @Patch(':id')
+  @RequirePermissions('users:manage')
+  async updateUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateUserSchema))
+    body: z.infer<typeof updateUserSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.updateUser(id, body, actor.id, req.ip);
   }
 
   @Delete(':id')
@@ -129,6 +150,7 @@ registerOpenApiRoute({ method: 'get', path: '/users', summary: 'List users', tag
 registerOpenApiRoute({ method: 'get', path: '/users/roles', summary: 'List roles', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users', summary: 'Create user', tags: ['Users'], requestSchema: createUserSchema });
 registerOpenApiRoute({ method: 'patch', path: '/users/:id/status', summary: 'Activate/deactivate user', tags: ['Users'], requestSchema: updateStatusSchema });
+registerOpenApiRoute({ method: 'patch', path: '/users/:id', summary: 'Update user details', tags: ['Users'], requestSchema: updateUserSchema });
 registerOpenApiRoute({ method: 'delete', path: '/users/:id', summary: 'Soft-delete user', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/sessions', summary: 'List user sessions', tags: ['Users'] });

@@ -112,6 +112,8 @@ export class DashboardService {
       activeUsers,
       activeDoctors,
       dailyRevenueAgg,
+      monthlyRevenueAgg,
+      outstandingInvoices,
       recentAudits,
       departments,
     ] = await Promise.all([
@@ -128,6 +130,16 @@ export class DashboardService {
         where: { paidAt: { gte: startOfDay, lte: endOfDay } },
         _sum: { amount: true },
       }),
+      this.prisma.payment.aggregate({
+        where: {
+          paidAt: {
+            gte: new Date(new Date().setDate(new Date().getDate() - 30)),
+            lte: new Date(),
+          },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.invoice.count({ where: { status: { in: ['ISSUED', 'PARTIAL'] } } }),
       this.prisma.auditLog.findMany({
         orderBy: { createdAt: 'desc' },
         take: 6,
@@ -158,6 +170,19 @@ export class DashboardService {
           value: Number(dailyRevenueAgg._sum.amount ?? 0).toFixed(2),
           tone: 'emerald',
           isCurrency: true,
+        },
+        {
+          key: 'monthlyRevenue',
+          label: '30-Day Collections',
+          value: Number(monthlyRevenueAgg._sum.amount ?? 0).toFixed(2),
+          tone: 'indigo',
+          isCurrency: true,
+        },
+        {
+          key: 'outstandingInvoices',
+          label: 'Outstanding Invoices',
+          value: outstandingInvoices,
+          tone: 'amber',
         },
       ],
       quickActions: [
@@ -204,6 +229,7 @@ export class DashboardService {
       todayAppointments,
       checkedInQueue,
       pendingInvoices,
+      todayCollectionsAgg,
       appointmentsList,
       opdQueue,
     ] = await Promise.all([
@@ -215,6 +241,10 @@ export class DashboardService {
       }),
       this.prisma.encounter.count({ where: { type: 'OPD', status: 'OPEN' } }),
       this.prisma.invoice.count({ where: { status: { in: ['ISSUED', 'PARTIAL'] } } }),
+      this.prisma.payment.aggregate({
+        where: { paidAt: { gte: startOfDay, lte: endOfDay } },
+        _sum: { amount: true },
+      }),
       this.prisma.appointment.findMany({
         where: { scheduledAt: { gte: startOfDay, lte: endOfDay } },
         orderBy: { scheduledAt: 'asc' },
@@ -243,6 +273,13 @@ export class DashboardService {
         { key: 'todayReg', label: "Today's Registrations", value: todayRegistrations, tone: 'emerald' },
         { key: 'todayAppt', label: "Today's Appointments", value: todayAppointments, tone: 'indigo' },
         { key: 'opdQueue', label: 'Patients in OPD Queue', value: checkedInQueue, tone: 'amber' },
+        {
+          key: 'todayCollections',
+          label: "Today's Collections",
+          value: Number(todayCollectionsAgg._sum.amount ?? 0).toFixed(2),
+          tone: 'emerald',
+          isCurrency: true,
+        },
         { key: 'pendingBills', label: 'Unpaid / Partial Invoices', value: pendingInvoices, tone: 'red' },
       ],
       quickActions: [
@@ -453,30 +490,38 @@ export class DashboardService {
     startOfDay: Date,
     endOfDay: Date,
   ): Promise<RoleDashboardPayload> {
-    const [pendingVerify, verifiedToday, activeTests, submittedRows] = await Promise.all([
-      this.prisma.labResult.count({ where: { status: 'SUBMITTED' } }),
-      this.prisma.labVerification.count({
-        where: { verifiedAt: { gte: startOfDay, lte: endOfDay }, decision: 'APPROVED' },
-      }),
-      this.prisma.labTest.count({ where: { isActive: true } }),
-      this.prisma.labResult.findMany({
-        where: { status: 'SUBMITTED' },
-        orderBy: { submittedAt: 'asc' },
-        take: 8,
-        include: {
-          labOrderItem: {
-            include: {
-              labTest: { select: { name: true, code: true } },
-              labOrder: {
-                include: {
-                  patient: { select: { patientCode: true, firstName: true, lastName: true } },
+    const [pendingVerify, verifiedToday, activeTests, submittedRows, todayLabRevenueAgg] =
+      await Promise.all([
+        this.prisma.labResult.count({ where: { status: 'SUBMITTED' } }),
+        this.prisma.labVerification.count({
+          where: { verifiedAt: { gte: startOfDay, lte: endOfDay }, decision: 'APPROVED' },
+        }),
+        this.prisma.labTest.count({ where: { isActive: true } }),
+        this.prisma.labResult.findMany({
+          where: { status: 'SUBMITTED' },
+          orderBy: { submittedAt: 'asc' },
+          take: 8,
+          include: {
+            labOrderItem: {
+              include: {
+                labTest: { select: { name: true, code: true } },
+                labOrder: {
+                  include: {
+                    patient: { select: { patientCode: true, firstName: true, lastName: true } },
+                  },
                 },
               },
             },
           },
-        },
-      }),
-    ]);
+        }),
+        this.prisma.payment.aggregate({
+          where: {
+            paidAt: { gte: startOfDay, lte: endOfDay },
+            invoice: { invoiceType: 'LAB' },
+          },
+          _sum: { amount: true },
+        }),
+      ]);
 
     return {
       date,
@@ -487,6 +532,13 @@ export class DashboardService {
         { key: 'pendingVerify', label: 'Pending Verification', value: pendingVerify, tone: 'amber' },
         { key: 'verifiedToday', label: 'Verified Today', value: verifiedToday, tone: 'emerald' },
         { key: 'activeTests', label: 'Active Lab Tests', value: activeTests, tone: 'medical' },
+        {
+          key: 'todayLabRevenue',
+          label: "Today's Lab Revenue",
+          value: Number((todayLabRevenueAgg._sum as { amount: number | null } | null)?.amount ?? 0).toFixed(2),
+          tone: 'emerald',
+          isCurrency: true,
+        },
       ],
       quickActions: [
         { label: 'Review & Verify Results', to: '/laboratory' },
