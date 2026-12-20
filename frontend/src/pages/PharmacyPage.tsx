@@ -94,8 +94,6 @@ export function PharmacyPage() {
     packSize: '10',
     unitPrice: '',
     packPrice: '',
-    initialStock: '',
-    expiryDate: '',
     reorderLevel: '10',
   });
   const [saleForm, setSaleForm] = useState<{ patientId: string; customerName: string; items: Array<{ medicineId: string; quantity: string; unit: 'base' | 'pack' }> }>({ patientId: '', customerName: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
@@ -206,8 +204,6 @@ export function PharmacyPage() {
           unitPrice,
           packPrice,
           reorderLevel: Number(medForm.reorderLevel),
-          initialStock: medForm.initialStock === '' ? undefined : Number(medForm.initialStock),
-          expiryDate: medForm.expiryDate || undefined,
         }),
       });
       setShowAddMed(false);
@@ -225,8 +221,6 @@ export function PharmacyPage() {
         packSize: '10',
         unitPrice: '',
         packPrice: '',
-        initialStock: '',
-        expiryDate: '',
         reorderLevel: '10',
       });
       await loadCore();
@@ -379,8 +373,6 @@ export function PharmacyPage() {
       packSize: String(med.packSize),
       unitPrice: med.unitPrice || '',
       packPrice: med.packPrice || '',
-      initialStock: '',
-      expiryDate: '',
       reorderLevel: String(med.reorderLevel),
     });
     setShowAddMed(true);
@@ -424,8 +416,6 @@ export function PharmacyPage() {
         packSize: '10',
         unitPrice: '',
         packPrice: '',
-        initialStock: '',
-        expiryDate: '',
         reorderLevel: '10',
       });
       await loadCore();
@@ -663,7 +653,7 @@ export function PharmacyPage() {
             {hasPermission('pharmacy:sell') && (
               <div className="flex justify-between items-center mb-4">
                 <h2 className="font-semibold text-slate-800">Medicine Catalogue ({medicines.length})</h2>
-                <button onClick={() => { setShowAddMed(true); setEditingMedicineId(null); setMedForm({ code: '', brandName: '', genericName: '', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: '5', baseUnit: 'Tablet', packName: 'Strip', packSize: '10', unitPrice: '', packPrice: '', initialStock: '', expiryDate: '', reorderLevel: '10' }); }} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
+                <button onClick={() => { setShowAddMed(true); setEditingMedicineId(null); setMedForm({ code: '', brandName: '', genericName: '', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: '5', baseUnit: 'Tablet', packName: 'Strip', packSize: '10', unitPrice: '', packPrice: '', reorderLevel: '10' }); }} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">
                   <Plus className="w-4 h-4" /> Add Medicine
                 </button>
               </div>
@@ -699,20 +689,12 @@ export function PharmacyPage() {
                   <input type="number" min="0" step="0.01" placeholder="Auto = Unit × Pack Size" value={medForm.packPrice} onChange={(e) => setMedForm({ ...medForm, packPrice: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Initial Stock Qty</label>
-                  <input type="number" min="0" placeholder="100" value={medForm.initialStock} onChange={(e) => setMedForm({ ...medForm, initialStock: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Expiry Date</label>
-                  <input type="date" value={medForm.expiryDate} onChange={(e) => setMedForm({ ...medForm, expiryDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
-                </div>
-                <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Low Stock Alert Qty</label>
                   <input type="number" min="0" placeholder="10" value={medForm.reorderLevel} onChange={(e) => setMedForm({ ...medForm, reorderLevel: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm" />
                 </div>
                 <div className="lg:col-span-4 flex gap-2">
                   <button type="submit" className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold">{editingMedicineId ? 'Update Medicine' : 'Save Medicine'}</button>
-                  <button type="button" onClick={() => { setShowAddMed(false); setEditingMedicineId(null); setMedForm({ code: '', brandName: '', genericName: '', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: '5', baseUnit: 'Tablet', packName: 'Strip', packSize: '10', unitPrice: '', packPrice: '', initialStock: '', expiryDate: '', reorderLevel: '10' }); }} className="px-4 py-2 rounded-lg border text-sm">Cancel</button>
+                  <button type="button" onClick={() => { setShowAddMed(false); setEditingMedicineId(null); setMedForm({ code: '', brandName: '', genericName: '', category: 'Analgesic', dosageForm: 'Tablet', strength: '500mg', taxPercent: '5', baseUnit: 'Tablet', packName: 'Strip', packSize: '10', unitPrice: '', packPrice: '', reorderLevel: '10' }); }} className="px-4 py-2 rounded-lg border text-sm">Cancel</button>
                 </div>
               </form>
             )}

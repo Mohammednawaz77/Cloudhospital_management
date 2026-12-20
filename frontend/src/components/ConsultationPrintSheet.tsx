@@ -18,6 +18,10 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
 
   const patientFullName = `${visit.patient.firstName} ${visit.patient.lastName}`.trim();
   const visitDate = new Date(visit.appointment.scheduledAt);
+  const dd = String(visitDate.getDate()).padStart(2, '0');
+  const mm = String(visitDate.getMonth() + 1).padStart(2, '0');
+  const yy = String(visitDate.getFullYear()).slice(-2);
+  const visitDateFmt = `${dd}/${mm}/${yy}`;
   const doctorQual = [visit.doctor.qualification, visit.doctor.specialization]
     .filter(Boolean)
     .join(' — ');
@@ -69,7 +73,7 @@ export function ConsultationPrintSheet({ hospital, visit }: Props) {
         </div>
         <div className="text-[12.5px]">
           <span className="font-semibold text-[#1e3a5f] mr-1.5">Date</span>
-          <span>{visitDate.toLocaleDateString()}</span>{' '}
+          <span>{visitDateFmt}</span>{' '}
           <span className="font-semibold text-[#1e3a5f] mr-1.5">Time</span>
           <span>{visitDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
         </div>
