@@ -466,6 +466,7 @@ export class PharmacyService {
       prescriptionId?: string;
       customerName?: string;
       discount?: number;
+      paymentMethodId?: string;
       items: Array<{ medicineId: string; quantity: number; unit?: 'base' | 'pack' }>;
     },
     actorId: string,
@@ -645,6 +646,23 @@ export class PharmacyService {
             },
           },
         });
+
+        // Record the payment so pharmacy sales appear in the financial dashboard
+        const pm = input.paymentMethodId
+          ? await tx.paymentMethod.findUnique({ where: { id: input.paymentMethodId } })
+          : await tx.paymentMethod.findFirst({ where: { code: 'CASH', isActive: true } });
+        if (pm) {
+          await tx.payment.create({
+            data: {
+              receiptNumber: generateCode('RCP'),
+              invoiceId: createdSale.id,
+              paymentMethodId: pm.id,
+              amount: totalAmount,
+              receivedById: actorId,
+              notes: 'Pharmacy sale payment',
+            },
+          });
+        }
       }
 
       return createdSale;

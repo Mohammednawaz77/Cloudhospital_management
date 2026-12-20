@@ -51,6 +51,7 @@ const createSaleSchema = z.object({
   prescriptionId: z.string().uuid().optional(),
   customerName: z.string().optional(),
   discount: z.coerce.number().min(0).optional(),
+  paymentMethodId: z.string().uuid().optional(),
   items: z.array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1), unit: z.enum(['base', 'pack']).optional() })).min(1),
 });
 

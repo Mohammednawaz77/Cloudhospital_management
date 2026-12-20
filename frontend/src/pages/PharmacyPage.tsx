@@ -79,6 +79,7 @@ export function PharmacyPage() {
   const [sales, setSales] = useState<PharmacySale[]>([]);
   const [prescriptions, setPrescriptions] = useState<ActivePrescription[]>([]);
   const [stockBatches, setStockBatches] = useState<StockBatch[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<{ id: string; code: string; name: string }[]>([]);
 
   const [showAddMed, setShowAddMed] = useState(false);
   const [medForm, setMedForm] = useState({
@@ -96,7 +97,7 @@ export function PharmacyPage() {
     packPrice: '',
     reorderLevel: '10',
   });
-  const [saleForm, setSaleForm] = useState<{ patientId: string; customerName: string; items: Array<{ medicineId: string; quantity: string; unit: 'base' | 'pack' }> }>({ patientId: '', customerName: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
+  const [saleForm, setSaleForm] = useState<{ patientId: string; customerName: string; paymentMethodId: string; items: Array<{ medicineId: string; quantity: string; unit: 'base' | 'pack' }> }>({ patientId: '', customerName: '', paymentMethodId: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
   const [returnSaleId, setReturnSaleId] = useState<string | null>(null);
   const [returning, setReturning] = useState(false);
 
@@ -151,14 +152,16 @@ export function PharmacyPage() {
 
   const loadCore = async () => {
     try {
-      const [m, s, rx] = await Promise.all([
+      const [m, s, rx, pms] = await Promise.all([
         apiFetch<Medicine[]>('/pharmacy/medicines'),
         apiFetch<PharmacySale[]>('/pharmacy/sales'),
         apiFetch<ActivePrescription[]>('/pharmacy/prescriptions'),
+        apiFetch<{ id: string; code: string; name: string }[]>('/billing/payment-methods'),
       ]);
       setMedicines(m);
       setSales(s);
       setPrescriptions(rx);
+      setPaymentMethods(pms);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load pharmacy data');
     }
@@ -276,10 +279,11 @@ export function PharmacyPage() {
         body: JSON.stringify({
           patientId: saleForm.patientId || undefined,
           customerName: saleForm.customerName || undefined,
+          paymentMethodId: saleForm.paymentMethodId || undefined,
           items,
         }),
       }, `pharmacy-sale:${saleForm.patientId || saleForm.customerName || 'walkin'}:${items.map((i) => `${i.medicineId}x${i.quantity}${i.unit}`).join(',')}`);
-      setSaleForm({ patientId: '', customerName: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
+      setSaleForm({ patientId: '', customerName: '', paymentMethodId: '', items: [{ medicineId: '', quantity: '1', unit: 'base' }] });
       setMessage('Medicines dispensed, stock updated, and invoice recorded.');
       await loadCore();
       if (activeTab === 'stock') await loadStock();
@@ -552,6 +556,13 @@ export function PharmacyPage() {
                     />
                   </div>
                   <input placeholder="Walk-in Name (if any)" value={saleForm.customerName} onChange={(e) => setSaleForm({ ...saleForm, customerName: e.target.value })} className="px-3 py-2 rounded-lg border text-sm self-end" />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Method</label>
+                    <select required value={saleForm.paymentMethodId} onChange={(e) => setSaleForm({ ...saleForm, paymentMethodId: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white">
+                      <option value="">Select payment method</option>
+                      {paymentMethods.map((pm) => <option key={pm.id} value={pm.id}>{pm.name} ({pm.code})</option>)}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
