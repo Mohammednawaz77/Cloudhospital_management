@@ -248,7 +248,17 @@ async function main() {
   for (const u of testUsers) {
     const user = await prisma.user.upsert({
       where: { username: u.username },
-      update: { fullName: u.fullName, email: u.email, isActive: true },
+      update: {
+        fullName: u.fullName,
+        email: u.email,
+        isActive: true,
+        // Fresh start on every redeploy: reset to the dev password, clear any
+        // lockout / failed attempts, and force a password rotation on next login.
+        passwordHash,
+        mustChangePassword: true,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
       create: {
         username: u.username,
         fullName: u.fullName,
@@ -257,6 +267,8 @@ async function main() {
         isActive: true,
         // Phase 3: seeded dev credentials must be rotated on first login.
         mustChangePassword: true,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
       },
     });
 
