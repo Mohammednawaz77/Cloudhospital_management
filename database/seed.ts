@@ -704,9 +704,9 @@ async function main() {
           data: {
             name: test.test_name,
             categoryId: category.id,
-            sampleType: test.sample || 'Blood',
+            sampleType: (test as any).sample || 'Blood',
             price: test.price,
-            description: test.result_or_meaning || null,
+            description: (test as any).result_or_meaning || null,
             isActive: true,
           },
         });
@@ -718,9 +718,9 @@ async function main() {
             code: test.code,
             name: test.test_name,
             categoryId: category.id,
-            sampleType: test.sample || 'Blood',
+            sampleType: (test as any).sample || 'Blood',
             price: test.price,
-            description: test.result_or_meaning || null,
+            description: (test as any).result_or_meaning || null,
             isActive: true,
           },
         });
