@@ -332,19 +332,37 @@ export class UsersService {
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    // Temporary password (forced change on next login). Admin receives it
+    // once; the reset token endpoint remains available for link/email flows.
+    let tempPassword = '';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const pool = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
+      const bytes = randomBytes(14);
+      tempPassword = `Aa1${Array.from(bytes).map((b) => pool[b % pool.length]).join('')}`;
+      try {
+        assertPasswordPolicy(tempPassword, user.username);
+        break;
+      } catch {
+        // regenerate if it accidentally violates policy
+        if (attempt === 9) throw new BadRequestException('Unable to generate a compliant temporary password');
+      }
+    }
+    const tempHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
 
     await this.prisma.$transaction([
       this.prisma.passwordResetToken.updateMany({
         where: { userId, usedAt: null },
         data: { usedAt: new Date() },
       }),
-      this.prisma.passwordResetToken.create({
+      this.prisma.user.update({
+        where: { id: userId },
         data: {
-          userId,
-          tokenHash,
-          expiresAt,
-          createdById: actorId,
+          passwordHash: tempHash,
+          mustChangePassword: true,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
         },
       }),
       this.prisma.session.updateMany({
@@ -358,14 +376,15 @@ export class UsersService {
       action: 'USER_PASSWORD_RESET_ISSUED',
       entityType: 'user',
       entityId: userId,
-      metadata: { expiresAt: expiresAt.toISOString() },
+      metadata: { temporaryPassword: true, expiresAt: expiresAt.toISOString() },
       ipAddress,
     });
 
     return {
       userId,
       username: user.username,
-      resetToken: rawToken,
+      tempPassword,
+      mustChangePassword: true,
       expiresAt,
     };
   }

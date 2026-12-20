@@ -39,6 +39,9 @@ describe('Phase 9: BillingService', () => {
       invoice: {
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'inv-1', ...data })),
       },
+      codeCounter: {
+        upsert: jest.fn().mockResolvedValue({ prefix: 'OPD-2026', value: 1 }),
+      },
       $transaction: jest.fn(async (fn: (tx: any) => Promise<any>) => fn(prisma)),
     } as any;
 
@@ -80,6 +83,7 @@ describe('Phase 9: BillingService', () => {
           id: 'inv-1',
           totalAmount: '500.00',
           paidAmount: '200.00',
+          creditedAmount: '0.00',
           status: 'PARTIAL',
         }),
         update: jest.fn().mockResolvedValue({}),
@@ -109,7 +113,14 @@ describe('Phase 9: BillingService', () => {
   it('prevents voiding an invoice with active payments', async () => {
     const prisma = {
       invoice: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'inv-1', status: 'PARTIAL', paidAmount: '100.00' }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'inv-1',
+          status: 'PARTIAL',
+          totalAmount: '500.00',
+          paidAmount: '100.00',
+          creditedAmount: '0.00',
+          version: 1,
+        }),
       },
     } as any;
 

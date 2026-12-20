@@ -99,6 +99,7 @@ const ROLE_DEFINITIONS: Record<string, { name: string; description: string; perm
     permissions: [
       'dashboard:read', 'patients:read', 'lab:catalog_read', 'lab:catalog_write',
       'lab:order_create', 'lab:sample_manage', 'lab:result_enter', 'lab:result_verify',
+      'billing:read', 'billing:write', 'billing:refund',
       'reports:read',
     ],
   },

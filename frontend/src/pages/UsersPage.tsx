@@ -53,7 +53,8 @@ export function UsersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [resetBanner, setResetBanner] = useState<{
     username: string;
-    resetToken: string;
+    tempPassword: string;
+    mustChangePassword: boolean;
     expiresAt: string;
   } | null>(null);
   const [activityModal, setActivityModal] = useState<{
@@ -139,7 +140,8 @@ export function UsersPage() {
     try {
       const res = await apiFetch<{
         username: string;
-        resetToken: string;
+        tempPassword: string;
+        mustChangePassword: boolean;
         expiresAt: string;
       }>(`/users/${user.id}/reset-password`, { method: 'POST' });
       setResetBanner(res);
@@ -270,8 +272,11 @@ export function UsersPage() {
             {new Date(resetBanner.expiresAt).toLocaleString()}). Active sessions were revoked.
           </p>
           <div className="font-mono text-xs bg-white px-3 py-2 rounded border border-amber-200 break-all">
-            {resetBanner.resetToken}
-          </div>
+              {resetBanner.tempPassword}
+            </div>
+            <p className="text-[11px] text-amber-700 mt-1">
+              Temporary password. The user must change it on next login (forced).
+            </p>
         </div>
       )}
 

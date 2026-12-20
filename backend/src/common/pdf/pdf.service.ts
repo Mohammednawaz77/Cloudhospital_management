@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import { PrismaService } from '../../prisma/prisma.service';
+import { formatAmountInWords } from '../utils/amount-in-words';
 
 @Injectable()
 export class PdfService {
@@ -170,9 +171,11 @@ export class PdfService {
     taxAmount: { toString(): string };
     totalAmount: { toString(): string };
     paidAmount: { toString(): string };
+    creditedAmount?: { toString(): string };
     status: string;
     patient: { patientCode: string; firstName: string; lastName: string; phone: string };
     items: Array<{ description: string; quantity: number; unitPrice: { toString(): string }; lineTotal: { toString(): string } }>;
+    duplicate?: boolean;
   }): Promise<Buffer> {
     const branding = await this.getHospitalBranding();
     return new Promise((resolve, reject) => {
@@ -183,6 +186,13 @@ export class PdfService {
       doc.on('error', reject);
 
       this.renderHeader(doc, branding, `${invoice.invoiceType} INVOICE`);
+
+      if (invoice.duplicate) {
+        doc.rect(0, 84, doc.page.width, 26).fill('#B91C1C');
+        doc.fillColor('#FFFFFF').fontSize(12).font('Helvetica-Bold')
+          .text('DUPLICATE COPY', 0, 90, { align: 'center', width: doc.page.width });
+        doc.y = 124;
+      }
 
       doc.fontSize(10).font('Helvetica-Bold').text(`Invoice No: ${invoice.invoiceNumber}`, 40, doc.y);
       doc.font('Helvetica').text(`Date: ${new Date(invoice.issuedAt).toLocaleString()}`, 350, doc.y - 12);
@@ -219,10 +229,201 @@ export class PdfService {
       doc.text(`Tax: ${branding.currency}${invoice.taxAmount.toString()}`, 340);
       doc.font('Helvetica-Bold').text(`Total: ${branding.currency}${invoice.totalAmount.toString()}`, 340);
       doc.font('Helvetica').text(`Paid: ${branding.currency}${invoice.paidAmount.toString()}`, 340);
+      doc.text(`Credits: ${branding.currency}${invoice.creditedAmount ? invoice.creditedAmount.toString() : '0.00'}`, 340);
+      const balance = Math.max(
+        0,
+        Number(invoice.totalAmount) - Number(invoice.paidAmount) - (invoice.creditedAmount ? Number(invoice.creditedAmount) : 0),
+      );
+      doc.font('Helvetica-Bold').text(`Balance Due: ${branding.currency}${balance.toFixed(2)}`, 340);
+      doc.moveDown(0.6);
+      doc.fontSize(9).fillColor('#334155')
+        .text(`Amount in words: ${formatAmountInWords(Number(invoice.totalAmount))}`, 40);
 
-      this.renderFooter(doc, `Thank you for choosing ${branding.name}. Computer-generated invoice.`);
+      this.renderFooter(doc, `Thank you for choosing ${branding.name}. Computer-generated invoice.${invoice.duplicate ? ' (Duplicate copy)' : ''}`);
       doc.end();
     });
+  }
+
+  async generateInvoiceHtml(invoice: {
+    id: string;
+    invoiceNumber: string;
+    invoiceType: string;
+    issuedAt: Date;
+    subtotal: { toString(): string };
+    discount: { toString(): string };
+    taxAmount: { toString(): string };
+    totalAmount: { toString(): string };
+    paidAmount: { toString(): string };
+    creditedAmount?: { toString(): string };
+    status: string;
+    patient: { patientCode: string; firstName: string; lastName: string; phone: string | null };
+    items: Array<{ description: string; quantity: number; unitPrice: { toString(): string }; lineTotal: { toString(): string } }>;
+    payments?: Array<{ receiptNumber: string; amount: { toString(): string }; referenceNo: string | null; paidAt: Date; paymentMethod: { name: string } }>;
+    creditNotes?: Array<{ creditNoteNumber: string; amount: { toString(): string }; reason: string; createdAt: Date }>;
+    duplicate?: boolean;
+  }): Promise<string> {
+    const h = await this.prisma.hospitalSetting.findFirst();
+    const currency = h?.currencySymbol ?? '₹';
+    const branding = {
+      name: h?.hospitalName ?? 'CloudHospital Care Center',
+      tagline: h?.tagline ?? 'Hospital Management & Operations ERP',
+      address: [h?.addressLine1, h?.addressLine2, h?.city, h?.state, h?.postalCode, h?.country].filter(Boolean).join(', '),
+      phone: h?.phone ?? '+91-80-4000-1000',
+      email: h?.email ?? '',
+      reg: h?.registrationNumber ?? 'REG-CH-2026',
+      logoUrl: h?.logoUrl ?? null,
+    };
+    const credited = invoice.creditedAmount ? Number(invoice.creditedAmount) : 0;
+    const total = Number(invoice.totalAmount);
+    const paid = Number(invoice.paidAmount);
+    const balance = Math.max(0, total - paid - credited);
+    const payments = invoice.payments ?? [];
+    const credits = invoice.creditNotes ?? [];
+
+    const esc = (v: unknown) =>
+      String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+    const rows = invoice.items
+      .map(
+        (i) =>
+          `<tr><td>${esc(i.description)}</td><td class="num">${i.quantity}</td><td class="num">${currency}${i.unitPrice.toString()}</td><td class="num">${currency}${i.lineTotal.toString()}</td></tr>`,
+      )
+      .join('');
+
+    const paymentRows = payments
+      .map(
+        (p) =>
+          `<tr><td>${esc(p.receiptNumber)}</td><td>${esc(p.paymentMethod.name)}</td><td>${esc(p.referenceNo || '-')}</td><td class="num">${currency}${p.amount.toString()}</td><td>${new Date(p.paidAt).toLocaleString()}</td></tr>`,
+      )
+      .join('');
+
+    const creditRows = credits
+      .map(
+        (c) =>
+          `<tr><td>${esc(c.creditNoteNumber)}</td><td>${esc(c.reason)}</td><td class="num">-${currency}${c.amount.toString()}</td><td>${new Date(c.createdAt).toLocaleString()}</td></tr>`,
+      )
+      .join('');
+
+    return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${esc(invoice.invoiceNumber)}</title>
+<style>
+  :root { --navy: #0B1F3A; --line: #cbd5e1; --muted: #64748b; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Helvetica, Arial, sans-serif; color: #0f172a; margin: 0; background: #e2e8f0; }
+  .toolbar { position: sticky; top: 0; z-index: 10; display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px; background: #0f172a; }
+  .toolbar button { border: 0; border-radius: 6px; padding: 8px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .btn-print { background: #2563eb; color: #fff; }
+  .btn-download { background: #ffffff; color: #0f172a; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-weight: 600; font-size: 14px; }
+  .btn-close { background: #475569; color: #fff; }
+  .page { background: #fff; max-width: 900px; margin: 24px auto; padding: 40px; box-shadow: 0 10px 30px rgba(15,23,42,.15); }
+  .header { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid var(--navy); padding-bottom: 16px; }
+  .brand { display: flex; gap: 14px; align-items: flex-start; }
+  .logo { width: 72px; height: 72px; object-fit: contain; }
+  .hosp-name { font-size: 20px; font-weight: 800; color: var(--navy); margin: 0; }
+  .hosp-sub { font-size: 12px; color: var(--muted); margin: 2px 0; }
+  .doc-title { text-align: right; }
+  .doc-title h2 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+  .duplicate { display: inline-block; margin-top: 8px; background: #b91c1c; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 4px 10px; border-radius: 4px; }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; margin: 18px 0; font-size: 13px; }
+  .meta strong { display: inline-block; min-width: 130px; color: var(--muted); }
+  .section-title { font-size: 14px; font-weight: 800; color: var(--navy); margin: 22px 0 8px; text-transform: uppercase; letter-spacing: .5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-size: 12px; text-transform: uppercase; color: #334155; }
+  .num { text-align: right; white-space: nowrap; }
+  .totals { width: 320px; margin-left: auto; font-size: 13px; margin-top: 8px; }
+  .totals td { border: 0; padding: 5px 10px; }
+  .totals tr.total td { font-weight: 800; font-size: 15px; border-top: 2px solid var(--navy); }
+  .words { margin-top: 14px; font-size: 13px; font-style: italic; }
+  .payments { font-size: 12px; }
+  .sign { display: flex; justify-content: space-between; margin-top: 60px; font-size: 12px; color: var(--muted); }
+  .sign .line { border-top: 1px solid #334155; width: 240px; padding-top: 6px; text-align: center; }
+  .footer-note { margin-top: 28px; font-size: 11px; color: var(--muted); text-align: center; }
+  @media print {
+    body { background: #fff; }
+    .toolbar { display: none !important; }
+    .page { box-shadow: none; margin: 0; padding: 0; max-width: none; }
+    tr, .section-title { break-inside: avoid; }
+    @page { size: A4; margin: 14mm; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button class="btn-close" onclick="window.close()">Close</button>
+  <a class="btn-download" href="/api/v1/billing/invoices/${esc(invoice.id)}/pdf?duplicate=${invoice.duplicate ? 'true' : 'false'}">Download PDF</a>
+  <button class="btn-print" onclick="window.print()">Print / Save as PDF</button>
+</div>
+<div class="page">
+  <div class="header">
+    <div class="brand">
+      ${branding.logoUrl ? `<img class="logo" src="${esc(branding.logoUrl)}" alt="logo" />` : ''}
+      <div>
+        <p class="hosp-name">${esc(branding.name)}</p>
+        <p class="hosp-sub">${esc(branding.tagline)}</p>
+        <p class="hosp-sub">${esc(branding.address)}</p>
+        <p class="hosp-sub">Phone: ${esc(branding.phone)}${branding.email ? ` | Email: ${esc(branding.email)}` : ''} | Reg: ${esc(branding.reg)}</p>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h2>INVOICE</h2>
+      <div class="duplicate">${invoice.duplicate ? 'DUPLICATE COPY' : ''}</div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div><strong>Invoice No:</strong> ${esc(invoice.invoiceNumber)}</div>
+    <div><strong>Invoice Type:</strong> ${esc(invoice.invoiceType)}</div>
+    <div><strong>Date:</strong> ${new Date(invoice.issuedAt).toLocaleString()}</div>
+    <div><strong>Status:</strong> ${esc(invoice.status)}</div>
+    <div><strong>Patient:</strong> ${esc(invoice.patient.firstName)} ${esc(invoice.patient.lastName)} (${esc(invoice.patient.patientCode)})</div>
+    <div><strong>Phone:</strong> ${esc(invoice.patient.phone || '-')}</div>
+  </div>
+
+  <div class="section-title">Services / Items</div>
+  <table>
+    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit Price</th><th class="num">Total</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+
+  <table class="totals">
+    <tr><td>Subtotal</td><td class="num">${currency}${invoice.subtotal.toString()}</td></tr>
+    <tr><td>Discount</td><td class="num">-${currency}${invoice.discount.toString()}</td></tr>
+    <tr><td>Tax</td><td class="num">${currency}${invoice.taxAmount.toString()}</td></tr>
+    ${credits.length ? `<tr><td>Credits</td><td class="num">-${currency}${credited.toFixed(2)}</td></tr>` : ''}
+    <tr class="total"><td>Total</td><td class="num">${currency}${invoice.totalAmount.toString()}</td></tr>
+    <tr><td>Paid</td><td class="num">${currency}${invoice.paidAmount.toString()}</td></tr>
+    <tr><td>Balance Due</td><td class="num">${currency}${balance.toFixed(2)}</td></tr>
+  </table>
+  <div class="words">Amount in words: ${formatAmountInWords(total)}</div>
+
+  ${payments.length ? `
+  <div class="section-title">Payments Received</div>
+  <table class="payments">
+    <thead><tr><th>Receipt</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>Date</th></tr></thead>
+    <tbody>${paymentRows}</tbody>
+  </table>` : ''}
+  ${credits.length ? `
+  <div class="section-title">Credit Notes</div>
+  <table class="payments">
+    <thead><tr><th>Credit Note</th><th>Reason</th><th class="num">Amount</th><th>Date</th></tr></thead>
+    <tbody>${creditRows}</tbody>
+  </table>` : ''}
+
+  <div class="sign">
+    <div class="line">Receiver / Signature</div>
+    <div class="line">Authorised Signatory</div>
+  </div>
+  <div class="footer-note">Thank you for choosing ${esc(branding.name)}. This is a computer-generated ${invoice.duplicate ? 'duplicate ' : ''}invoice.</div>
+</div>
+<script>
+  window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });
+</script>
+</body>
+</html>`;
   }
 
   async generateReceiptPdf(payment: {

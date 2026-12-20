@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  BadRequestException,
   ForbiddenException,
   Get,
   HttpCode,
@@ -33,6 +34,7 @@ const loginSchema = z.object({
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(4).max(128),
   newPassword: z.string().min(8).max(128),
+  confirmPassword: z.string().min(8).max(128),
 });
 
 const resetPasswordSchema = z.object({
@@ -230,6 +232,7 @@ export class AuthController {
 
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseGuards(SessionAuthGuard)
   async changePassword(
     @Body(new ZodValidationPipe(changePasswordSchema))
@@ -237,6 +240,9 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
   ) {
+    if (body.newPassword !== body.confirmPassword) {
+      throw new BadRequestException('New password and confirmation do not match');
+    }
     return this.authService.changePassword(
       user.id,
       user.sessionId,

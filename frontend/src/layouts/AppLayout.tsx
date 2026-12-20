@@ -48,6 +48,7 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
     { label: 'Register Patient', to: '/reception', icon: UserPlus, permission: 'reception:manage' },
     { label: 'Billing', to: '/reception-billing', icon: CreditCard, permission: 'billing:write' },
+    { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'Patient Search', to: '/patients', icon: Users, permission: 'patients:read' },
     { label: 'Appointments', to: '/appointments', icon: Calendar, permission: 'appointments:read' },
   ],
@@ -64,11 +65,14 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
   LAB_ADMIN: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
     { label: 'Result Verification', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
+    { label: 'Lab Bills', to: '/lab-bills', icon: FileText, permission: 'billing:write' },
+    { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'Lab Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
   ],
   PHARMACIST: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
     { label: 'Prescriptions & Dispensing', to: '/pharmacy', icon: Pill, permission: 'pharmacy:read' },
+    { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
   ],
   INVENTORY_MANAGER: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
@@ -79,6 +83,7 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
   ACCOUNTANT: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
     { label: 'Billing & Payments', to: '/billing', icon: CreditCard, permission: 'billing:read' },
+    { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'Accounts', to: '/accounts', icon: Wallet, permission: 'accounts:manage' },
     { label: 'Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
   ],
@@ -89,6 +94,8 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
   ],
   SUPER_ADMIN: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
+    { label: 'Lab Bills', to: '/lab-bills', icon: FileText, permission: 'billing:write' },
+    { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'User Management', to: '/users', icon: UserCog, permission: 'users:manage' },
     { label: 'Doctors & Staff', to: '/staff', icon: UserCheck, permission: 'staff:manage' },
     { label: 'Departments', to: '/doctors', icon: Stethoscope, permission: 'doctors:read' },

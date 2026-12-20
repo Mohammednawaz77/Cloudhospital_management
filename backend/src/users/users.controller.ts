@@ -10,6 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { z } from 'zod';
 import { UsersService } from './users.service';
@@ -115,6 +116,7 @@ export class UsersController {
 
   @Post(':id/reset-password')
   @RequirePermissions('users:manage')
+  @Throttle({ default: { limit: 5, ttl: 3600000 } })
   async resetPassword(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,

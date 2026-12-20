@@ -19,6 +19,7 @@ import { LaboratoryModule } from './laboratory/laboratory.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { BillingModule } from './billing/billing.module';
+import { FinancialModule } from './financial/financial.module';
 import { ReportsModule } from './reports/reports.module';
 import { HealthModule } from './health/health.module';
 import { OpenApiModule } from './openapi/openapi.module';
@@ -53,6 +54,7 @@ import { validateEnv } from './config/env.validation';
     InventoryModule,
     PharmacyModule,
     BillingModule,
+    FinancialModule,
     ReportsModule,
     HealthModule,
     OpenApiModule,

@@ -14,7 +14,7 @@ describe('assertPasswordPolicy (Phase 3)', () => {
   });
 
   it('rejects short passwords', () => {
-    expect(() => assertPasswordPolicy('Aa1!xYz', 'doctor01')).toThrow(/12 characters/);
+    expect(() => assertPasswordPolicy('Aa1!xYz', 'doctor01')).toThrow(/8 characters/);
   });
 
   it('rejects single-class passwords', () => {

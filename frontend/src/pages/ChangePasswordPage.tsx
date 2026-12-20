@@ -26,7 +26,7 @@ export function ChangePasswordPage() {
     try {
       await apiFetch('/auth/change-password', {
         method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       });
       await refreshUser();
       setSuccess('Password updated successfully. Redirecting to dashboard...');

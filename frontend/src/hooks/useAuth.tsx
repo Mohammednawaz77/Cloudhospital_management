@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch, setCsrfToken, SESSION_EXPIRED_EVENT } from '../services/api';
 import { AuthUser, HospitalSettings } from '../types/auth';
 
@@ -16,6 +16,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<AuthUser | null>;
   refreshHospital: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
+  allowedPanels: Array<'LAB' | 'PHARMACY' | 'RECEPTION'>;
 }
 
 const DEFAULT_HOSPITAL: HospitalSettings = {
@@ -170,6 +171,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return user.permissions.includes(permission);
   };
 
+  const allowedPanels = useMemo<Array<'LAB' | 'PHARMACY' | 'RECEPTION'>>(() => {
+    const roles = user?.roles ?? [];
+    if (roles.some((r) => ['SUPER_ADMIN', 'HOSPITAL_MANAGER', 'ACCOUNTANT'].includes(r))) {
+      return ['LAB', 'PHARMACY', 'RECEPTION'];
+    }
+    const panels: Array<'LAB' | 'PHARMACY' | 'RECEPTION'> = [];
+    if (roles.includes('LAB_ADMIN')) panels.push('LAB');
+    if (roles.some((r) => ['PHARMACIST', 'INVENTORY_MANAGER'].includes(r))) panels.push('PHARMACY');
+    if (roles.includes('RECEPTIONIST')) panels.push('RECEPTION');
+    return panels;
+  }, [user?.roles]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -182,6 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
         refreshHospital,
         hasPermission,
+        allowedPanels,
       }}
     >
       {children}
