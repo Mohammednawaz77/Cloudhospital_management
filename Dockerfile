@@ -32,6 +32,7 @@ COPY database/ /app/database/
 COPY --from=backend-builder /build/backend/node_modules/.prisma ./node_modules/.prisma
 COPY --from=backend-builder /build/backend/node_modules/prisma ./node_modules/prisma
 COPY --from=backend-builder /build/backend/node_modules/@prisma/engines ./node_modules/@prisma/engines
+COPY --from=backend-builder /build/backend/node_modules/tsx ./node_modules/tsx
 
 COPY --from=backend-builder /build/backend/dist ./dist
 COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist
@@ -42,4 +43,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/v1/health/ready || exit 1
 
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy --schema=../database/schema.prisma && node dist/src/main"]
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy --schema=../database/schema.prisma && SEED_DEV_PASSWORD=\"${SEED_DEV_PASSWORD:-CloudHosp@Dev2026!}\" node node_modules/.bin/tsx ../database/seed.ts && node dist/src/main"]
