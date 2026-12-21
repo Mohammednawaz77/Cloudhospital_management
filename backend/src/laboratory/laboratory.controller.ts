@@ -133,6 +133,13 @@ const enterOrderResultsSchema = z.object({
     .min(1),
 });
 
+const recordLabPaymentSchema = z.object({
+  paymentMethodId: z.string().uuid(),
+  amount: z.coerce.number().positive(),
+  referenceNo: z.string().max(80).optional(),
+  notes: z.string().max(500).optional(),
+});
+
 @Controller('laboratory')
 @UseGuards(SessionAuthGuard, PermissionsGuard)
 export class LaboratoryController {
@@ -439,6 +446,18 @@ export class LaboratoryController {
     this.assertLabStaff(actor);
     return this.labService.createInvoiceWithCustomPrices(id, body, actor.id, req.ip);
   }
+
+  @Post('orders/:id/payment')
+  @RequirePermissions('billing:write')
+  async recordLabPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(recordLabPaymentSchema)) body: z.infer<typeof recordLabPaymentSchema>,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    this.assertLabStaff(actor);
+    return this.labService.recordLabPayment(id, body, actor.id, req.ip);
+  }
 }
 
 registerOpenApiRoute({ method: 'get', path: '/laboratory/categories', summary: 'List lab categories', tags: ['Laboratory'] });
@@ -463,6 +482,7 @@ registerOpenApiRoute({ method: 'patch', path: '/laboratory/orders/:id/cancel', s
 registerOpenApiRoute({ method: 'post', path: '/laboratory/orders', summary: 'Create lab order', tags: ['Laboratory'], requestSchema: createOrderSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/walk-in-orders', summary: 'Create walk-in lab order with manual customer details', tags: ['Laboratory'], requestSchema: createWalkInOrderSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/invoice/custom', summary: 'Create lab invoice with custom prices', tags: ['Laboratory'], requestSchema: createCustomInvoiceSchema });
+registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/payment', summary: 'Record lab payment against an order invoice', tags: ['Laboratory'], requestSchema: recordLabPaymentSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/samples', summary: 'Collect sample', tags: ['Laboratory'], requestSchema: collectSampleSchema });
 registerOpenApiRoute({ method: 'patch', path: '/laboratory/samples/:id/status', summary: 'Update sample status', tags: ['Laboratory'], requestSchema: sampleStatusSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/results', summary: 'Enter result for an order item (new version)', tags: ['Laboratory'], requestSchema: enterResultSchema });

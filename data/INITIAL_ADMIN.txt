@@ -1,0 +1,5 @@
+CloudHospital Super Admin
+Username: admin
+Password: Admin@12345
+Change this password after the first sign-in.
+This file stays on this computer and is not part of the application code.

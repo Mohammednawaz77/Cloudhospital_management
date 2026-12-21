@@ -258,6 +258,14 @@ export function LaboratoryPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [printOrder, setPrintOrder] = useState<LabPrintOrder | null>(null);
 
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
+  const [paymentMethods, setPaymentMethods] = useState<Array<{ id: string; code: string; name: string }>>([]);
+  const [paymentMethodId, setPaymentMethodId] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [paymentNotes, setPaymentNotes] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
 
   const bumpCounts = (oldS: string | null, newS: string) => {
     setCounts((c) => {
@@ -429,6 +437,10 @@ export function LaboratoryPage() {
         setMessage(`${order.orderNumber} created.`);
         setPatientId('');
         setSelectedDoctorId('');
+        if (canEnter) {
+          setPaymentOrderId(order.id);
+          void openEntry(order.id, 'enter');
+        }
       }
       setSelectedTests([]); setTestSearch('');
       await loadWorklist(true);
@@ -437,6 +449,48 @@ export function LaboratoryPage() {
       setError(err instanceof Error ? err.message : 'Failed to create lab order');
     } finally {
       setCreatingOrder(false);
+    }
+  };
+
+  const loadPaymentMethods = async () => {
+    try {
+      const methods = await apiFetch<Array<{ id: string; code: string; name: string }>>('/billing/payment-methods');
+      setPaymentMethods(methods);
+      if (methods.length > 0) setPaymentMethodId(methods[0].id);
+    } catch {
+      setPaymentMethods([]);
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentOrderId || recordingPayment) return;
+    setError(null);
+    setRecordingPayment(true);
+    try {
+      const amount = Number(paymentAmount);
+      if (Number.isNaN(amount) || amount <= 0) return setError('Enter a valid payment amount');
+      await apiFetch(`/laboratory/orders/${paymentOrderId}/payment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          paymentMethodId,
+          amount,
+          referenceNo: paymentReference.trim() || undefined,
+          notes: paymentNotes.trim() || undefined,
+        }),
+      });
+      setMessage('Payment recorded.');
+      setPaymentDialogOpen(false);
+      setPaymentOrderId(null);
+      setPaymentMethodId('');
+      setPaymentAmount('');
+      setPaymentReference('');
+      setPaymentNotes('');
+      await loadWorklist(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record payment');
+    } finally {
+      setRecordingPayment(false);
     }
   };
 
@@ -704,6 +758,14 @@ export function LaboratoryPage() {
       if (mode === 'verify') {
         setEntry(d);
         setEntrySnapshot(JSON.stringify({ values: paramValues, notes: itemNotes }));
+      } else if (mode === 'submit') {
+        setEntry(null);
+        setSelectedId(null);
+        setEntryOpen(false);
+        if (canOrder || canEnter) {
+          loadPaymentMethods();
+          setPaymentDialogOpen(true);
+        }
       } else {
         setEntry(null);
         setSelectedId(null);
@@ -1047,15 +1109,24 @@ export function LaboratoryPage() {
                         >
                           <Download className="h-3.5 w-3.5" /> {downloadingPdfId === order.id ? 'PDF…' : 'PDF'}
                         </button>
-                        {isLabAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => void openCustomInvoiceModal(order.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
-                          >
-                            <FileText className="h-3.5 w-3.5" /> Invoice
-                          </button>
-                        )}
+                      </>
+                    )}
+                    {isLabAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void openCustomInvoiceModal(order.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+                        >
+                          <FileText className="h-3.5 w-3.5" /> Invoice
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setPaymentOrderId(order.id); loadPaymentMethods(); setPaymentDialogOpen(true); }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <Banknote className="h-3.5 w-3.5" /> Payment
+                        </button>
                       </>
                     )}
                   </div>
@@ -2489,6 +2560,74 @@ export function LaboratoryPage() {
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button type="button" onClick={closeCustomInvoiceModal} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
               <button type="submit" className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Create Invoice</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {paymentDialogOpen && (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => { if (!open) { setPaymentDialogOpen(false); setPaymentOrderId(null); } }}
+          title="Record Lab Payment"
+          description="Enter payment details for this lab order. The receipt will be printed after recording."
+        >
+          <form onSubmit={handleRecordPayment} className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Method *</label>
+                  <select
+                    value={paymentMethodId}
+                    onChange={(e) => setPaymentMethodId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                  >
+                    <option value="">Select payment method</option>
+                    {paymentMethods.map((m) => (
+                      <option key={m.id} value={m.id}>{m.name} ({m.code})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Reference No. (optional)</label>
+                  <input
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    placeholder="UPI ref / cheque no."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                  />
+                </div>
+              </div>
+              <div className="mt-3">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Notes (optional)</label>
+                <textarea
+                  value={paymentNotes}
+                  onChange={(e) => setPaymentNotes(e.target.value)}
+                  rows={2}
+                  placeholder="Payment notes..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={() => { setPaymentDialogOpen(false); setPaymentOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60" disabled={recordingPayment}>
+                Cancel
+              </button>
+              <button type="submit" disabled={recordingPayment || !paymentMethodId || !paymentAmount} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60">
+                {recordingPayment ? 'Recording…' : 'Record Payment'}
+              </button>
             </div>
           </form>
         </Dialog>

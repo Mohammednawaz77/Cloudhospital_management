@@ -1023,6 +1023,109 @@ export class LaboratoryService {
     return invoice;
   }
 
+  async recordLabPayment(
+    orderId: string,
+    input: { paymentMethodId: string; amount: number; referenceNo?: string; notes?: string },
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const order = await this.prisma.labOrder.findUnique({
+      where: { id: orderId },
+      include: { items: { include: { labTest: true } }, patient: true },
+    });
+    if (!order) throw new NotFoundException('Lab order not found');
+
+    const method = await this.prisma.paymentMethod.findUnique({
+      where: { id: input.paymentMethodId },
+    });
+    if (!method || !method.isActive) throw new BadRequestException('Selected payment method is not available');
+
+    const amountPaise = this.toPaise(input.amount);
+    if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
+
+    let invoice = await this.prisma.invoice.findFirst({
+      where: { patientId: order.patientId, invoiceType: 'LAB' },
+      orderBy: { issuedAt: 'desc' },
+    });
+
+    if (!invoice) {
+      const subtotalPaise = order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
+      if (amountPaise > subtotalPaise) {
+        throw new BadRequestException('Payment cannot exceed the lab bill amount');
+      }
+      invoice = await this.prisma.invoice.create({
+        data: {
+          invoiceNumber: generateCode('INV'),
+          patientId: order.patientId,
+          encounterId: order.encounterId,
+          invoiceType: 'LAB',
+          subtotal: this.fromPaise(subtotalPaise),
+          discount: 0,
+          taxAmount: 0,
+          totalAmount: this.fromPaise(subtotalPaise),
+          paidAmount: 0,
+          status: 'ISSUED',
+          issuedById: actorId,
+          items: {
+            create: order.items.map((i) => ({
+              description: `Lab Test: ${i.labTest.name} (${i.labTest.code})`,
+              itemType: 'LAB',
+              referenceId: i.id,
+              quantity: 1,
+              unitPrice: this.fromPaise(this.toPaise(Number(i.price))),
+              lineTotal: this.fromPaise(this.toPaise(Number(i.price))),
+            })),
+          },
+        },
+        include: { patient: true, items: true },
+      });
+    } else {
+      const total = Number(invoice.totalAmount);
+      const alreadyPaid = Number(invoice.paidAmount);
+      if (amountPaise > this.toPaise(total - alreadyPaid)) {
+        throw new BadRequestException('Payment cannot exceed the outstanding invoice amount');
+      }
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.create({
+        data: {
+          receiptNumber: generateCode('RCP'),
+          invoiceId: invoice.id,
+          paymentMethodId: input.paymentMethodId,
+          amount: this.fromPaise(amountPaise),
+          referenceNo: input.referenceNo?.trim() || null,
+          receivedById: actorId,
+          notes: input.notes?.trim() || 'Lab order payment',
+        },
+        include: { paymentMethod: true },
+      });
+
+      const newPaid = Number(invoice.paidAmount) + amountPaise;
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: this.fromPaise(newPaid),
+          status: newPaid >= Number(invoice.totalAmount) ? 'PAID' : 'PARTIAL',
+          version: { increment: 1 },
+        },
+      });
+
+      return payment;
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'LAB_PAYMENT_RECORDED',
+      entityType: 'payment',
+      entityId: result.id,
+      ipAddress,
+      metadata: { labOrderId: orderId, invoiceId: invoice.id, amount: input.amount },
+    });
+
+    return result;
+  }
+
   async cancelOrder(orderId: string, actorId: string, ipAddress?: string) {
     const order = await this.prisma.labOrder.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Lab order not found');
