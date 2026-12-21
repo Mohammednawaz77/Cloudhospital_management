@@ -680,6 +680,9 @@ async function main() {
             isActive: true,
           },
         });
+        await prisma.labResultParameter.deleteMany({
+          where: { labTestParameter: { labTestId: existingTest.id } },
+        });
         await prisma.labTestParameter.deleteMany({ where: { labTestId: existingTest.id } });
         await createLabTestParameters(prisma, existingTest.id, test);
       } else {
