@@ -314,14 +314,22 @@ export function LaboratoryPage() {
       const [t, c, d] = await Promise.allSettled([
         apiFetch<LabTest[]>('/laboratory/tests'),
         apiFetch<LabCategory[]>('/laboratory/categories'),
-        apiFetch<Array<{ id: string; name: string; specialization: string }>>('/doctors'),
+        apiFetch<any[]>('/doctors'),
       ]);
       if (t.status === 'fulfilled') setTests(t.value);
       if (c.status === 'fulfilled') {
         setCategories(c.value);
         setNewTest((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c.value[0]?.id || '' }));
       }
-      if (d.status === 'fulfilled') setDoctors(d.value);
+      if (d.status === 'fulfilled') {
+        setDoctors(
+          d.value.map((doc: any) => ({
+            id: doc.id,
+            name: `${doc.staff?.firstName ?? ''} ${doc.staff?.lastName ?? ''}`.trim() || doc.name || 'Doctor',
+            specialization: doc.specialization,
+          })),
+        );
+      }
       setCatalogueLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load catalogue');
