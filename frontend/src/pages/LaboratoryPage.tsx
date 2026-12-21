@@ -762,6 +762,7 @@ export function LaboratoryPage() {
         setEntry(null);
         setSelectedId(null);
         setEntryOpen(false);
+        setPaymentOrderId(entry.id);
         setPaymentAmount('');
         setPaymentReference('');
         setPaymentNotes('');
