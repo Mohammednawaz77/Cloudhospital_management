@@ -873,7 +873,6 @@ export function LaboratoryPage() {
     try {
       const d = await apiFetch<LabOrder>(`/laboratory/orders/${id}`);
       setPrintBillOrder(d as unknown as LabBillOrder);
-      setTimeout(() => window.print(), 60);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load bill');
     }

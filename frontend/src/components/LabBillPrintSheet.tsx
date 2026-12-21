@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { HospitalSettings } from '../types/auth';
 
 export interface LabBillOrder {
@@ -13,10 +13,8 @@ export interface LabBillOrder {
     id: string;
     status: string;
     price: number | string;
-    labTest: { name: string; code: string; sampleType: string };
+    labTest: { name: string; code: string; sampleType?: string | null };
   }>;
-  paidAmount?: number | string;
-  totalAmount?: number | string;
 }
 
 interface Props {
@@ -25,6 +23,10 @@ interface Props {
 }
 
 export function LabBillPrintSheet({ hospital, order }: Props) {
+  useEffect(() => {
+    window.print();
+  }, []);
+
   const addressParts = [
     hospital.addressLine1,
     hospital.addressLine2,
@@ -33,8 +35,10 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
     hospital.postalCode,
   ].filter(Boolean);
 
-  const orderedDate = new Date(order.orderedAt);
-  const patientFullName = `${order.patient.firstName} ${order.patient.lastName}`.trim();
+  const orderedDate = new Date(order.orderedAt || Date.now());
+  const patientFullName = `${order.patient?.firstName || ''} ${order.patient?.lastName || ''}`.trim() || 'Patient';
+  const patientCode = order.patient?.patientCode || '—';
+
   const invoiceTotal = order.invoice ? Number(order.invoice.totalAmount || 0) : 0;
   const subtotal = order.items.reduce((s, i) => s + Number(i.price || 0), 0);
   const paid = order.invoice ? Number(order.invoice.paidAmount || 0) : 0;
@@ -51,14 +55,13 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
             )}
             <div>
               <h1 className="text-xl font-bold tracking-tight uppercase text-slate-900 leading-tight">
-                {hospital.hospitalName}
+                {hospital.hospitalName || 'Hospital'}
               </h1>
               {addressParts.length > 0 && (
                 <p className="text-[10pt] text-slate-700 leading-tight">{addressParts.join(', ')}</p>
               )}
               <p className="text-[10pt] text-slate-700 leading-tight">
                 {hospital.phone ? `Phone: ${hospital.phone}` : ''}
-                {hospital.registrationNumber ? `  |  Reg No: ${hospital.registrationNumber}` : ''}
               </p>
             </div>
           </div>
@@ -78,7 +81,7 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
           </div>
           <div>
             <span className="font-semibold">Patient ID:</span>{' '}
-            <span className="font-mono font-semibold">{order.patient.patientCode}</span>
+            <span className="font-mono font-semibold">{patientCode}</span>
           </div>
           <div>
             <span className="font-semibold">Order No:</span>{' '}
@@ -113,9 +116,9 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
               {order.items.map((item) => (
                 <tr key={item.id}>
                   <td className="py-2 px-4">
-                    <div className="font-medium">{item.labTest.name}</div>
-                    <div className="text-xs text-slate-500">{item.labTest.code} 
-                    {item.labTest.sampleType ? ` · ${item.labTest.sampleType}` : ''}
+                    <div className="font-medium">{item.labTest?.name || 'Test'}</div>
+                    <div className="text-xs text-slate-500">{item.labTest?.code || ''}
+                    {item.labTest?.sampleType ? ` · ${item.labTest.sampleType}` : ''}
                     </div>
                   </td>
                   <td className="py-2 px-4 text-right font-medium">
@@ -125,7 +128,7 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
               ))}
               <tr className="bg-slate-50 border-t border-slate-300 font-bold">
                 <td className="py-2 px-4">Total</td>
-                <td className="py-2 px-4 text-right">₹{subtotal.toFixed(2)}</td>
+                <td className="py-2 px-4 text-right">₹{total.toFixed(2)}</td>
               </tr>
               {paid > 0 && (
                 <tr className="border-t border-slate-200">
@@ -145,7 +148,7 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
 
         {order.items.length > 0 && (
           <div className="mt-4 border-t border-slate-300 pt-3 text-[9pt] text-slate-600">
-            Thank you for choosing {hospital.hospitalName}. This bill is for laboratory services rendered.
+            Thank you for choosing {hospital.hospitalName || 'Hospital'}. This bill is for laboratory services rendered.
           </div>
         )}
       </div>
