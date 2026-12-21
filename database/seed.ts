@@ -680,11 +680,26 @@ async function main() {
             isActive: true,
           },
         });
-        await prisma.labResultParameter.deleteMany({
-          where: { labTestParameter: { labTestId: existingTest.id } },
-        });
-        await prisma.labTestParameter.deleteMany({ where: { labTestId: existingTest.id } });
-        await createLabTestParameters(prisma, existingTest.id, test);
+        try {
+          const existingParams = await prisma.labTestParameter.findMany({
+            where: { labTestId: existingTest.id },
+            include: { resultParameters: true },
+          });
+          const hasVerifiedResults = existingParams.some(
+            (p) => p.resultParameters.length > 0,
+          );
+          if (!hasVerifiedResults) {
+            await prisma.labResultParameter.deleteMany({
+              where: { labTestParameter: { labTestId: existingTest.id } },
+            });
+            await prisma.labTestParameter.deleteMany({
+              where: { labTestId: existingTest.id },
+            });
+            await createLabTestParameters(prisma, existingTest.id, test);
+          }
+        } catch {
+          // If parameters are locked by verified results, keep existing catalogue data.
+        }
       } else {
         const labTest = await prisma.labTest.create({
           data: {
