@@ -3,6 +3,7 @@ import { FlaskConical, Plus, Trash2, Search, ChevronDown, ChevronUp, FileText, C
 import { apiFetch, apiUrl } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { LabReportPrintSheet, LabPrintOrder } from '../components/LabReportPrintSheet';
+import { LabBillPrintSheet, LabBillOrder } from '../components/LabBillPrintSheet';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/ui/Dialog';
 import { Autocomplete } from '../components/Autocomplete';
 
@@ -257,6 +258,7 @@ export function LaboratoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [printOrder, setPrintOrder] = useState<LabPrintOrder | null>(null);
+  const [printBillOrder, setPrintBillOrder] = useState<LabBillOrder | null>(null);
 
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
@@ -892,6 +894,17 @@ export function LaboratoryPage() {
     }
   };
 
+  const handlePrintBill = async (id: string) => {
+    setError(null);
+    try {
+      const d = await apiFetch<LabOrder>(`/laboratory/orders/${id}`);
+      setPrintBillOrder(d as unknown as LabBillOrder);
+      setTimeout(() => window.print(), 60);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load bill');
+    }
+  };
+
   const loadReports = async () => {
     if (!canReports) return;
     setError(null);
@@ -1126,7 +1139,14 @@ export function LaboratoryPage() {
                           onClick={() => void handlePrint(order.id)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                          <Printer className="h-3.5 w-3.5" /> Print
+                          <Printer className="h-3.5 w-3.5" /> Print Report
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePrintBill(order.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-600"
+                        >
+                          <FileText className="h-3.5 w-3.5" /> Print Bill
                         </button>
                         <button
                           type="button"
@@ -1140,13 +1160,6 @@ export function LaboratoryPage() {
                     )}
                     {isLabAdmin && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => void openCustomInvoiceModal(order.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
-                        >
-                          <FileText className="h-3.5 w-3.5" /> Invoice
-                        </button>
                         <button
                           type="button"
                           onClick={() => { setPaymentReceipt(null); setPaymentOrderTotal(0); setPaymentOrderId(order.id); loadPaymentMethods(); setPaymentDialogOpen(true); }}
@@ -2336,7 +2349,10 @@ export function LaboratoryPage() {
               {entry.status === 'VERIFIED' && (
                 <>
                   <button type="button" onClick={() => void handlePrint(entry.id)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                    <Printer className="h-4 w-4" /> Print
+                    <Printer className="h-4 w-4" /> Print Report
+                  </button>
+                  <button type="button" onClick={() => void handlePrintBill(entry.id)} className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-amber-600">
+                    <FileText className="h-4 w-4" /> Print Bill
                   </button>
                   <button
                     type="button"
@@ -2715,6 +2731,17 @@ export function LaboratoryPage() {
       )}
 
       {printOrder && <LabReportPrintSheet hospital={hospital} order={printOrder} />}
+
+      {printBillOrder && (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => { if (!open) setPrintBillOrder(null); }}
+          title="Laboratory Bill"
+          description={`Bill for ${printBillOrder.orderNumber}`}
+        >
+          <LabBillPrintSheet hospital={hospital} order={printBillOrder} />
+        </Dialog>
+      )}
     </>
   );
 }
