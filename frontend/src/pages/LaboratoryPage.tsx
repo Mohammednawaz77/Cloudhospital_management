@@ -756,16 +756,17 @@ export function LaboratoryPage() {
       upsertOrder(d, oldStatus);
       setMessage(mode === 'verify' ? 'Results verified and finalized.' : mode === 'submit' ? 'Results submitted for verification.' : 'Draft saved.');
       if (mode === 'verify') {
-        setEntry(d);
-        setEntrySnapshot(JSON.stringify({ values: paramValues, notes: itemNotes }));
+        setEntry(null);
+        setSelectedId(null);
+        setEntryOpen(false);
+        loadPaymentMethods();
+        setPaymentDialogOpen(true);
       } else if (mode === 'submit') {
         setEntry(null);
         setSelectedId(null);
         setEntryOpen(false);
-        if (canOrder || canEnter) {
-          loadPaymentMethods();
-          setPaymentDialogOpen(true);
-        }
+        loadPaymentMethods();
+        setPaymentDialogOpen(true);
       } else {
         setEntry(null);
         setSelectedId(null);
