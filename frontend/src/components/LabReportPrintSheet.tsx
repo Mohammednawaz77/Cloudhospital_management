@@ -7,6 +7,7 @@ export interface LabPrintOrder {
   status: string;
   orderedAt: string;
   patient: { firstName: string; lastName: string; patientCode: string };
+  doctor?: { id: string; staff: { firstName: string; lastName: string } } | null;
   items: Array<{
     id: string;
     status: string;
@@ -99,6 +100,12 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
           <div>
             <span className="font-semibold">Status:</span> {order.status}
           </div>
+          {order.doctor?.staff && (
+            <div>
+              <span className="font-semibold">Referring Doctor:</span>{' '}
+              Dr. {order.doctor.staff.firstName} {order.doctor.staff.lastName}
+            </div>
+          )}
         </div>
 
         <div className="mt-3 space-y-4">

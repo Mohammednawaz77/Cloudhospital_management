@@ -337,6 +337,7 @@ export class LaboratoryService {
       where: { id },
       include: {
         patient: { select: { id: true, patientCode: true, firstName: true, lastName: true, gender: true, ageYears: true, phone: true, address: true } },
+        doctor: { include: { staff: { select: { firstName: true, lastName: true } } } },
         samples: true,
         items: {
           include: {
