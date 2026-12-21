@@ -198,7 +198,6 @@ export function LaboratoryPage() {
   const [walkIn, setWalkIn] = useState({ firstName: '', lastName: '', ageYears: '', gender: 'Male', phone: '', address: '' });
   const [orderPriority, setOrderPriority] = useState('ROUTINE');
   const [creatingOrder, setCreatingOrder] = useState(false);
-  const [paymentInFlight, setPaymentInFlight] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryMode, setEntryMode] = useState<'enter' | 'verify'>('enter');
   const [entrySnapshot, setEntrySnapshot] = useState('');
@@ -257,8 +256,7 @@ export function LaboratoryPage() {
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [paymentMethodId, setPaymentMethodId] = useState('');
-  const [paymentTotalAmount, setPaymentTotalAmount] = useState('');
-  const [paymentPaidAmount, setPaymentPaidAmount] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [recordingPayment, setRecordingPayment] = useState(false);
@@ -418,12 +416,11 @@ export function LaboratoryPage() {
         setMessage(`${res.order.orderNumber} walk-in order created.`);
         setWalkIn({ firstName: '', lastName: '', ageYears: '', gender: 'Male', phone: '', address: '' });
         setPaymentOrderId(res.order.id);
-        setPaymentTotalAmount('');
-        setPaymentPaidAmount('');
         setPaymentMethodId('');
+        setPaymentAmount('');
         setPaymentReference('');
         setPaymentNotes('');
-        setPaymentDialogOpen(true);
+        void openEntry(res.order.id, 'enter');
       } else {
         if (!patientId) return setError('Select a patient');
         const order = await apiFetch<SummaryOrder>('/laboratory/orders', {
@@ -434,12 +431,11 @@ export function LaboratoryPage() {
         setPatientId('');
         setSelectedDoctorId('');
         setPaymentOrderId(order.id);
-        setPaymentTotalAmount('');
-        setPaymentPaidAmount('');
         setPaymentMethodId('');
+        setPaymentAmount('');
         setPaymentReference('');
         setPaymentNotes('');
-        setPaymentDialogOpen(true);
+        void openEntry(order.id, 'enter');
       }
       setSelectedTests([]); setTestSearch('');
       await loadWorklist(true);
@@ -462,22 +458,17 @@ export function LaboratoryPage() {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!paymentOrderId || recordingPayment || paymentInFlight) return;
+    if (!paymentOrderId || recordingPayment) return;
     setError(null);
-    setPaymentInFlight(true);
+    setRecordingPayment(true);
     try {
-      const total = Number(paymentTotalAmount);
-      const paid = Number(paymentPaidAmount);
-      if (Number.isNaN(total) || total <= 0) return setError('Enter a valid total bill amount');
-      if (Number.isNaN(paid) || paid < 0) return setError('Enter a valid paid amount');
-      if (paid > total) return setError('Amount paid cannot exceed the total bill amount');
-
+      const amount = Number(paymentAmount);
+      if (Number.isNaN(amount) || amount <= 0) return setError('Enter a valid payment amount');
       const paymentResult = await apiFetch<{ receiptNumber: string; amount: number; paymentMethod: { name: string }; referenceNo: string | null; receivedBy: { firstName: string; lastName: string } }>(`/laboratory/orders/${paymentOrderId}/payment`, {
         method: 'POST',
         body: JSON.stringify({
           paymentMethodId,
-          amount: paid,
-          totalAmount: total,
+          amount,
           referenceNo: paymentReference.trim() || undefined,
           notes: paymentNotes.trim() || undefined,
         }),
@@ -494,18 +485,14 @@ export function LaboratoryPage() {
       setPrintReceiptOrderId(paymentOrderId);
       setPaymentOrderId(null);
       setPaymentMethodId('');
-      setPaymentTotalAmount('');
-      setPaymentPaidAmount('');
+      setPaymentAmount('');
       setPaymentReference('');
       setPaymentNotes('');
       await loadWorklist(true);
-
-      // After payment, open results entry for this order
-      void openEntry(paymentOrderId, 'enter');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payment');
     } finally {
-      setPaymentInFlight(false);
+      setRecordingPayment(false);
     }
   };
 
@@ -774,6 +761,12 @@ export function LaboratoryPage() {
         setEntry(null);
         setSelectedId(null);
         setEntryOpen(false);
+        setPaymentAmount('');
+        setPaymentReference('');
+        setPaymentNotes('');
+        setPaymentMethodId('');
+        loadPaymentMethods();
+        setPaymentDialogOpen(true);
       } else {
         setEntry(null);
         setSelectedId(null);
@@ -1012,7 +1005,6 @@ export function LaboratoryPage() {
               const isVerified = order.status === 'VERIFIED';
               const isPendingVerify = order.status === 'PENDING_VERIFICATION';
               const canEnterResults = PENDING_STATUSES.includes(order.status);
-              const needsPayment = order.status === 'ORDERED';
               return (
                 <tr key={order.id} className="transition-colors hover:bg-medical-50/50">
                   <td className="px-4 py-3 font-mono text-xs font-bold text-medical-700">{order.orderNumber}</td>
@@ -1066,65 +1058,41 @@ export function LaboratoryPage() {
                           </button>
                         </>
                       )}
-                      {!isVerified && (
-                        <>
-                          {needsPayment && canEnter && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentReceipt(null);
-                                setPaymentOrderId(order.id);
-                                setPaymentTotalAmount('');
-                                setPaymentPaidAmount('');
-                                setPaymentMethodId('');
-                                setPaymentReference('');
-                                setPaymentNotes('');
-                                loadPaymentMethods();
-                                setPaymentDialogOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
-                            >
-                              <Banknote className="h-3.5 w-3.5" /> Record Payment
-                            </button>
-                          )}
-                          {canEnterResults && !needsPayment && (
-                            <button
-                              type="button"
-                              onClick={() => openEntry(order.id, 'enter')}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-medical-600 to-medical-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
-                            >
-                              <FlaskConical className="h-3.5 w-3.5" /> Enter Results
-                            </button>
-                          )}
-                          {isPendingVerify && canVerify && (
-                            <button
-                              type="button"
-                              onClick={() => openEntry(order.id, 'verify')}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
-                            >
-                              <CheckCircle className="h-3.5 w-3.5" /> Review
-                            </button>
-                          )}
-                          {isLabAdmin && !needsPayment && !canEnterResults && !isPendingVerify && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentReceipt(null);
-                                setPaymentOrderId(order.id);
-                                setPaymentTotalAmount('');
-                                setPaymentPaidAmount('');
-                                setPaymentMethodId('');
-                                setPaymentReference('');
-                                setPaymentNotes('');
-                                loadPaymentMethods();
-                                setPaymentDialogOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                            >
-                              <Banknote className="h-3.5 w-3.5" /> Payment
-                            </button>
-                          )}
-                        </>
+                      {!isVerified && canEnterResults && (
+                        <button
+                          type="button"
+                          onClick={() => openEntry(order.id, 'enter')}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-medical-600 to-medical-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
+                        >
+                          <FlaskConical className="h-3.5 w-3.5" /> Enter Results
+                        </button>
+                      )}
+                      {isPendingVerify && canVerify && (
+                        <button
+                          type="button"
+                          onClick={() => openEntry(order.id, 'verify')}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
+                        >
+                          <CheckCircle className="h-3.5 w-3.5" /> Review
+                        </button>
+                      )}
+                      {isLabAdmin && !isVerified && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentReceipt(null);
+                            setPaymentOrderId(order.id);
+                            setPaymentMethodId('');
+                            setPaymentAmount('');
+                            setPaymentReference('');
+                            setPaymentNotes('');
+                            loadPaymentMethods();
+                            setPaymentDialogOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        >
+                          <Banknote className="h-3.5 w-3.5" /> Payment
+                        </button>
                       )}
                     </div>
                   </td>
@@ -2453,69 +2421,44 @@ export function LaboratoryPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Total Amount (₹) *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
-                    value={paymentTotalAmount}
-                    onChange={(e) => setPaymentTotalAmount(e.target.value)}
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
                     placeholder="0.00"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Amount Paid (₹)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Reference No. (optional)</label>
                   <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={paymentPaidAmount}
-                    onChange={(e) => setPaymentPaidAmount(e.target.value)}
-                    placeholder="0.00"
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    placeholder="UPI ref / cheque no."
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Balance (₹)</label>
-                  <div className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-right">
-                    {(() => {
-                      const total = Number(paymentTotalAmount);
-                      const paid = Number(paymentPaidAmount);
-                      if (Number.isNaN(total) || total <= 0) return '—';
-                      if (Number.isNaN(paid)) return `₹${total.toFixed(2)}`;
-                      const balance = total - paid;
-                      return balance < 0 ? 'Paid exceeds total' : `₹${balance.toFixed(2)}`;
-                    })()}
-                  </div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Notes (optional)</label>
+                  <textarea
+                    value={paymentNotes}
+                    onChange={(e) => setPaymentNotes(e.target.value)}
+                    rows={2}
+                    placeholder="Payment notes..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                  />
                 </div>
-              </div>
-              <div className="mt-3">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Reference No. (optional)</label>
-                <input
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                  placeholder="UPI ref / cheque no."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
-                />
-              </div>
-              <div className="mt-3">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Notes (optional)</label>
-                <textarea
-                  value={paymentNotes}
-                  onChange={(e) => setPaymentNotes(e.target.value)}
-                  rows={2}
-                  placeholder="Payment notes..."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
-                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button type="button" onClick={() => { setPaymentDialogOpen(false); setPaymentOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60" disabled={paymentInFlight}>
+              <button type="button" onClick={() => { setPaymentDialogOpen(false); setPaymentOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60" disabled={recordingPayment}>
                 Cancel
               </button>
-              <button type="submit" disabled={paymentInFlight || !paymentMethodId || !paymentTotalAmount || (Number(paymentPaidAmount) > Number(paymentTotalAmount))} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60">
-                {paymentInFlight ? 'Recording…' : 'Record Payment'}
+              <button type="submit" disabled={recordingPayment || !paymentMethodId || !paymentAmount} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60">
+                {recordingPayment ? 'Recording…' : 'Record Payment'}
               </button>
             </div>
           </form>
