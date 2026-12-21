@@ -766,6 +766,7 @@ export class LaboratoryService {
         orderNumber: await nextCode(this.prisma, 'LAB'),
         patientId: input.patientId,
         encounterId: input.encounterId || null,
+        doctorId: input.doctorId || null,
         orderedById: actorId,
         priority: input.priority || 'ROUTINE',
         status: 'ORDERED',
@@ -1044,13 +1045,20 @@ export class LaboratoryService {
     const amountPaise = this.toPaise(input.amount);
     if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
 
+    // Find an invoice already linked to this order's items (via InvoiceItem.referenceId)
+    const orderItemIds = order.items.map((i) => i.id);
     let invoice = await this.prisma.invoice.findFirst({
-      where: { patientId: order.patientId, invoiceType: 'LAB' },
+      where: {
+        invoiceType: 'LAB',
+        items: { some: { referenceId: { in: orderItemIds } } },
+      },
+      include: { items: true },
       orderBy: { issuedAt: 'desc' },
     });
 
+    const subtotalPaise = order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
+
     if (!invoice) {
-      const subtotalPaise = order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
       if (amountPaise > subtotalPaise) {
         throw new BadRequestException('Payment cannot exceed the lab bill amount');
       }

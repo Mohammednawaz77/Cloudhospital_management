@@ -266,6 +266,9 @@ export function LaboratoryPage() {
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [paymentOrderTotal, setPaymentOrderTotal] = useState(0);
+  const [printReceiptOrderId, setPrintReceiptOrderId] = useState<string | null>(null);
+  const [paymentReceipt, setPaymentReceipt] = useState<{ receiptNumber: string; amount: number; methodName: string; referenceNo: string | null; receivedByName: string } | null>(null);
 
   const bumpCounts = (oldS: string | null, newS: string) => {
     setCounts((c) => {
@@ -478,7 +481,7 @@ export function LaboratoryPage() {
     try {
       const amount = Number(paymentAmount);
       if (Number.isNaN(amount) || amount <= 0) return setError('Enter a valid payment amount');
-      await apiFetch(`/laboratory/orders/${paymentOrderId}/payment`, {
+      const paymentResult = await apiFetch<{ receiptNumber: string; amount: number; paymentMethod: { name: string }; referenceNo: string | null; receivedBy: { firstName: string; lastName: string } }>(`/laboratory/orders/${paymentOrderId}/payment`, {
         method: 'POST',
         body: JSON.stringify({
           paymentMethodId,
@@ -488,12 +491,21 @@ export function LaboratoryPage() {
         }),
       });
       setMessage('Payment recorded.');
+      setPaymentReceipt({
+        receiptNumber: paymentResult.receiptNumber,
+        amount: paymentResult.amount,
+        methodName: paymentResult.paymentMethod.name,
+        referenceNo: paymentResult.referenceNo,
+        receivedByName: `${paymentResult.receivedBy.firstName} ${paymentResult.receivedBy.lastName}`,
+      });
       setPaymentDialogOpen(false);
+      setPrintReceiptOrderId(paymentOrderId);
       setPaymentOrderId(null);
       setPaymentMethodId('');
       setPaymentAmount('');
       setPaymentReference('');
       setPaymentNotes('');
+      setPaymentOrderTotal(0);
       await loadWorklist(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payment');
@@ -764,18 +776,24 @@ export function LaboratoryPage() {
       upsertOrder(d, oldStatus);
       setMessage(mode === 'verify' ? 'Results verified and finalized.' : mode === 'submit' ? 'Results submitted for verification.' : 'Draft saved.');
       if (mode === 'verify') {
-        setEntry(null);
-        setSelectedId(null);
-        setEntryOpen(false);
-        loadPaymentMethods();
-        setPaymentDialogOpen(true);
-      } else if (mode === 'submit') {
-        setEntry(null);
-        setSelectedId(null);
-        setEntryOpen(false);
-        loadPaymentMethods();
-        setPaymentDialogOpen(true);
-      } else {
+          const total = d.items.reduce((sum, item) => sum + Number(item.price || 0), 0);
+          setPaymentOrderTotal(total);
+          setEntry(null);
+          setSelectedId(null);
+          setEntryOpen(false);
+          setPaymentReceipt(null);
+          loadPaymentMethods();
+          setPaymentDialogOpen(true);
+        } else if (mode === 'submit') {
+          const total = d.items.reduce((sum, item) => sum + Number(item.price || 0), 0);
+          setPaymentOrderTotal(total);
+          setEntry(null);
+          setSelectedId(null);
+          setEntryOpen(false);
+          setPaymentReceipt(null);
+          loadPaymentMethods();
+          setPaymentDialogOpen(true);
+        } else {
         setEntry(null);
         setSelectedId(null);
         setEntryOpen(false);
@@ -1131,7 +1149,7 @@ export function LaboratoryPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => { setPaymentOrderId(order.id); loadPaymentMethods(); setPaymentDialogOpen(true); }}
+                          onClick={() => { setPaymentReceipt(null); setPaymentOrderTotal(0); setPaymentOrderId(order.id); loadPaymentMethods(); setPaymentDialogOpen(true); }}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                         >
                           <Banknote className="h-3.5 w-3.5" /> Payment
@@ -2579,7 +2597,7 @@ export function LaboratoryPage() {
           open={true}
           onOpenChange={(open) => { if (!open) { setPaymentDialogOpen(false); setPaymentOrderId(null); } }}
           title="Record Lab Payment"
-          description="Enter payment details for this lab order. The receipt will be printed after recording."
+          description={`Enter payment details for this lab order. Bill amount: ${currency}${paymentOrderTotal.toFixed(2)}`}
         >
           <form onSubmit={handleRecordPayment} className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -2603,7 +2621,7 @@ export function LaboratoryPage() {
                     type="number"
                     min="0"
                     step="0.01"
-                    value={paymentAmount}
+                    value={paymentAmount || paymentOrderTotal.toFixed(2)}
                     onChange={(e) => setPaymentAmount(e.target.value)}
                     placeholder="0.00"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
@@ -2639,6 +2657,60 @@ export function LaboratoryPage() {
               </button>
             </div>
           </form>
+        </Dialog>
+      )}
+
+      {paymentReceipt && printReceiptOrderId && (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => { if (!open) { setPaymentReceipt(null); setPrintReceiptOrderId(null); } }}
+          title="Payment Receipt"
+          description="Print this receipt for the patient."
+        >
+          <div className="rounded-xl border border-slate-200 bg-white p-6 max-w-md">
+            <div className="mb-4 border-b border-slate-200 pb-2 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900">{hospital.hospitalName}</h3>
+                <p className="text-xs text-slate-500">{hospital.phone || ''}</p>
+              </div>
+              <div className="text-right">
+                <div className="text-[10pt] font-bold uppercase tracking-wider border border-slate-900 px-2 py-0.5">PAYMENT RECEIPT</div>
+                <div className="text-xs text-slate-600 mt-0.5">Receipt: {paymentReceipt.receiptNumber}</div>
+              </div>
+            </div>
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between border-b border-slate-100 pb-2">
+                <span className="text-slate-500">Amount</span>
+                <span className="font-semibold">₹{paymentReceipt.amount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between border-b border-slate-100 pb-2">
+                <span className="text-slate-500">Method</span>
+                <span className="font-semibold">{paymentReceipt.methodName}</span>
+              </div>
+              {paymentReceipt.referenceNo && (
+                <div className="flex justify-between border-b border-slate-100 pb-2">
+                  <span className="text-slate-500">Reference</span>
+                  <span className="font-semibold text-[11px]">{paymentReceipt.referenceNo}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-b border-slate-100 pb-2">
+                <span className="text-slate-500">Received By</span>
+                <span className="font-semibold">{paymentReceipt.receivedByName}</span>
+              </div>
+              <div className="flex justify-between border-b border-slate-100 pb-2">
+                <span className="text-slate-500">Date</span>
+                <span className="font-semibold">{new Date().toLocaleDateString()}</span>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => window.print()} className="px-4 py-2 rounded-lg bg-medical-600 text-white text-sm font-semibold hover:bg-medical-700">
+                Print Receipt
+              </button>
+              <button type="button" onClick={() => { setPaymentReceipt(null); setPrintReceiptOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Close
+              </button>
+            </div>
+          </div>
         </Dialog>
       )}
 
