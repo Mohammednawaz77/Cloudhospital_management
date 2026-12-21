@@ -125,6 +125,17 @@ export class UsersController {
     return this.usersService.issuePasswordResetToken(id, actor.id, req.ip);
   }
 
+  @Post(':id/force-password-change')
+  @RequirePermissions('users:manage')
+  @Throttle({ default: { limit: 5, ttl: 3600000 } })
+  async forcePasswordChange(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.usersService.forcePasswordChange(id, actor.id, req.ip);
+  }
+
   @Get(':id/sessions')
   @RequirePermissions('users:manage')
   async listSessions(@Param('id', ParseUUIDPipe) id: string) {
@@ -154,7 +165,8 @@ registerOpenApiRoute({ method: 'post', path: '/users', summary: 'Create user', t
 registerOpenApiRoute({ method: 'patch', path: '/users/:id/status', summary: 'Activate/deactivate user', tags: ['Users'], requestSchema: updateStatusSchema });
 registerOpenApiRoute({ method: 'patch', path: '/users/:id', summary: 'Update user details', tags: ['Users'], requestSchema: updateUserSchema });
 registerOpenApiRoute({ method: 'delete', path: '/users/:id', summary: 'Soft-delete user', tags: ['Users'] });
-registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token (returns raw token for delivery)', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/force-password-change', summary: 'Force user to change password on next login (does not change current password)', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/sessions', summary: 'List user sessions', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/revoke-sessions', summary: 'Revoke all user sessions', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/activity', summary: 'User audit activity', tags: ['Users'] });

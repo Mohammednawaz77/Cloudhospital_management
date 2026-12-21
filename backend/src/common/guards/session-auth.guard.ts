@@ -115,7 +115,7 @@ export class SessionAuthGuard implements CanActivate {
     const isLongLived = spanMs > 48 * 60 * 60 * 1000;
     const idleMinutes = isLongLived
       ? 7 * 24 * 60
-      : Number(this.config.get<string>('SESSION_IDLE_MINUTES', '30'));
+      : Number(this.config.get<string>('SESSION_IDLE_MINUTES', '240'));
     const lastActivityMs =
       (session.lastSeenAt ?? session.createdAt)?.getTime() ?? now.getTime();
     if (now.getTime() - lastActivityMs > idleMinutes * 60 * 1000) {

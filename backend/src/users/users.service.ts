@@ -334,59 +334,62 @@ export class UsersService {
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-    // Temporary password (forced change on next login). Admin receives it
-    // once; the reset token endpoint remains available for link/email flows.
-    let tempPassword = '';
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const pool = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
-      const bytes = randomBytes(14);
-      tempPassword = `Aa1${Array.from(bytes).map((b) => pool[b % pool.length]).join('')}`;
-      try {
-        assertPasswordPolicy(tempPassword, user.username);
-        break;
-      } catch {
-        // regenerate if it accidentally violates policy
-        if (attempt === 9) throw new BadRequestException('Unable to generate a compliant temporary password');
-      }
-    }
-    const tempHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+    // Invalidate any previous unused tokens for this user
+    await this.prisma.passwordResetToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
 
-    await this.prisma.$transaction([
-      this.prisma.passwordResetToken.updateMany({
-        where: { userId, usedAt: null },
-        data: { usedAt: new Date() },
-      }),
-      this.prisma.user.update({
-        where: { id: userId },
-        data: {
-          passwordHash: tempHash,
-          mustChangePassword: true,
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      }),
-      this.prisma.session.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId,
+        tokenHash,
+        expiresAt,
+        createdById: actorId,
+      },
+    });
 
     await this.audit.log({
       userId: actorId,
       action: 'USER_PASSWORD_RESET_ISSUED',
       entityType: 'user',
       entityId: userId,
-      metadata: { temporaryPassword: true, expiresAt: expiresAt.toISOString() },
+      metadata: { expiresAt: expiresAt.toISOString(), temporaryPassword: false },
       ipAddress,
     });
 
     return {
       userId,
       username: user.username,
-      tempPassword,
-      mustChangePassword: true,
+      token: rawToken,
       expiresAt,
     };
+  }
+
+  async forcePasswordChange(
+    userId: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mustChangePassword: true },
+    });
+
+    await this.audit.log({
+      userId: actorId,
+      action: 'USER_FORCE_PASSWORD_CHANGE',
+      entityType: 'user',
+      entityId: userId,
+      ipAddress,
+    });
+
+    return { userId, username: user.username, mustChangePassword: true };
   }
 
   async listUserSessions(userId: string) {
