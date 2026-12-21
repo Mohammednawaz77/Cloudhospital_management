@@ -8,6 +8,7 @@ export interface LabBillOrder {
   orderedAt: string;
   patient: { firstName: string; lastName: string; patientCode: string; phone?: string; gender?: string; ageYears?: number | null };
   doctor?: { id: string; staff: { firstName: string; lastName: string } } | null;
+  invoice?: { id: string; invoiceNumber: string; totalAmount: number | string; paidAmount: number | string; status: string } | null;
   items: Array<{
     id: string;
     status: string;
@@ -34,9 +35,10 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
 
   const orderedDate = new Date(order.orderedAt);
   const patientFullName = `${order.patient.firstName} ${order.patient.lastName}`.trim();
+  const invoiceTotal = order.invoice ? Number(order.invoice.totalAmount || 0) : 0;
   const subtotal = order.items.reduce((s, i) => s + Number(i.price || 0), 0);
-  const paid = Number(order.paidAmount || 0);
-  const total = Number(order.totalAmount || subtotal);
+  const paid = order.invoice ? Number(order.invoice.paidAmount || 0) : 0;
+  const total = invoiceTotal > 0 ? invoiceTotal : subtotal;
   const outstanding = Math.max(0, total - paid);
 
   return (
@@ -85,6 +87,12 @@ export function LabBillPrintSheet({ hospital, order }: Props) {
           <div>
             <span className="font-semibold">Status:</span> {order.status.replaceAll('_', ' ')}
           </div>
+          {order.invoice && (
+            <div>
+              <span className="font-semibold">Bill No:</span>{' '}
+              <span className="font-mono font-semibold">{order.invoice.invoiceNumber}</span>
+            </div>
+          )}
           {order.doctor?.staff && (
             <div>
               <span className="font-semibold">Referring Doctor:</span>{' '}

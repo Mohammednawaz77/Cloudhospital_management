@@ -468,7 +468,8 @@ export function LaboratoryPage() {
         method: 'POST',
         body: JSON.stringify({
           paymentMethodId,
-          amount,
+          amount: amount,
+          totalAmount: amount,
           referenceNo: paymentReference.trim() || undefined,
           notes: paymentNotes.trim() || undefined,
         }),

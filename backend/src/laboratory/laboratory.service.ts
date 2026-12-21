@@ -377,7 +377,18 @@ export class LaboratoryService {
         metadata: { breakGlass: usedBreakGlass },
       });
     }
-    return order;
+    // Attach the linked lab invoice (if any) so print bill shows correct totals
+    const orderItemIds = order.items.map((i) => i.id);
+    const invoice = orderItemIds.length > 0
+      ? await this.prisma.invoice.findFirst({
+          where: {
+            invoiceType: 'LAB',
+            items: { some: { referenceId: { in: orderItemIds } } },
+          },
+          orderBy: { issuedAt: 'desc' },
+        })
+      : null;
+    return { ...order, invoice };
   }
 
   async getWorklist(
@@ -1045,8 +1056,8 @@ export class LaboratoryService {
     const amountPaise = this.toPaise(input.amount);
     if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
 
-    // The user-typed total becomes the bill amount
-    const totalPaise = input.totalAmount !== undefined ? this.toPaise(input.totalAmount) : null;
+    // The user-typed amount becomes the bill total — no catalog price validation
+    const totalPaise = input.totalAmount !== undefined ? this.toPaise(input.totalAmount) : amountPaise;
 
     // Find an invoice already linked to this order's items (via InvoiceItem.referenceId)
     const orderItemIds = order.items.map((i) => i.id);
@@ -1060,21 +1071,17 @@ export class LaboratoryService {
     });
 
     if (!invoice) {
-      // No existing bill for this order — create one with the user-typed total
-      const billTotalPaise = totalPaise ?? order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
-      if (amountPaise > billTotalPaise) {
-        throw new BadRequestException('Payment cannot exceed the lab bill amount');
-      }
+      // No existing bill for this order — create one with the user-typed amount as total
       invoice = await this.prisma.invoice.create({
         data: {
           invoiceNumber: generateCode('INV'),
           patientId: order.patientId,
           encounterId: order.encounterId,
           invoiceType: 'LAB',
-          subtotal: this.fromPaise(billTotalPaise),
+          subtotal: this.fromPaise(totalPaise),
           discount: 0,
           taxAmount: 0,
-          totalAmount: this.fromPaise(billTotalPaise),
+          totalAmount: this.fromPaise(totalPaise),
           paidAmount: 0,
           status: 'ISSUED',
           issuedById: actorId,
@@ -1084,8 +1091,8 @@ export class LaboratoryService {
               itemType: 'LAB',
               referenceId: i.id,
               quantity: 1,
-              unitPrice: this.fromPaise(billTotalPaise / order.items.length || 0),
-              lineTotal: this.fromPaise(billTotalPaise / order.items.length || 0),
+              unitPrice: this.fromPaise(totalPaise / order.items.length || 0),
+              lineTotal: this.fromPaise(totalPaise / order.items.length || 0),
             })),
           },
         },
@@ -1094,14 +1101,6 @@ export class LaboratoryService {
     } else {
       const total = Number(invoice.totalAmount);
       const alreadyPaid = Number(invoice.paidAmount);
-      // If a totalAmount was provided and the invoice was just created with catalog prices,
-      // update the invoice total to the user-typed amount
-      if (totalPaise !== null && totalPaise !== this.toPaise(total)) {
-        await this.prisma.invoice.update({
-          where: { id: invoice.id },
-          data: { totalAmount: this.fromPaise(totalPaise), subtotal: this.fromPaise(totalPaise) },
-        });
-      }
       if (amountPaise > this.toPaise(total - alreadyPaid)) {
         throw new BadRequestException('Payment cannot exceed the outstanding invoice amount');
       }
