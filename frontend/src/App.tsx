@@ -21,7 +21,6 @@ const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ 
 const SuppliersPage = lazy(() => import('./pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })));
 const BillingPage = lazy(() => import('./pages/BillingPage').then((m) => ({ default: m.BillingPage })));
 const FinancePage = lazy(() => import('./pages/FinancePage').then((m) => ({ default: m.FinancePage })));
-const LabBillingPage = lazy(() => import('./pages/LabBillingPage').then((m) => ({ default: m.LabBillingPage })));
 const AccountsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
@@ -122,7 +121,6 @@ export function App() {
               <Route path="suppliers" element={<PermissionRoute permission="suppliers:manage"><SuppliersPage /></PermissionRoute>} />
               <Route path="billing" element={<PermissionRoute permission="billing:read"><BillingPage /></PermissionRoute>} />
               <Route path="finance" element={<PermissionRoute permission="billing:read"><FinancePage /></PermissionRoute>} />
-              <Route path="lab-bills" element={<PermissionRoute permission="billing:write"><LabBillingPage /></PermissionRoute>} />
               <Route path="accounts" element={<PermissionRoute permission="accounts:manage"><AccountsPage /></PermissionRoute>} />
               <Route path="reports" element={<PermissionRoute permission="reports:read"><ReportsPage /></PermissionRoute>} />
               <Route path="staff" element={<PermissionRoute permission="staff:manage"><StaffPage /></PermissionRoute>} />

@@ -85,17 +85,6 @@ const createWalkInOrderSchema = z.object({
   referenceNo: z.string().max(80).optional(),
 });
 
-const createCustomInvoiceSchema = z.object({
-  items: z.array(
-    z.object({
-      labOrderItemId: z.string().uuid(),
-      customPrice: z.coerce.number().min(0),
-    }),
-  ).min(1),
-  discount: z.coerce.number().min(0).optional(),
-  taxPercent: z.coerce.number().min(0).max(100).optional(),
-});
-
 const collectSampleSchema = z.object({
   labOrderId: z.string().uuid(),
   sampleType: z.string().min(2),
@@ -136,6 +125,7 @@ const enterOrderResultsSchema = z.object({
 const recordLabPaymentSchema = z.object({
   paymentMethodId: z.string().uuid(),
   amount: z.coerce.number().positive(),
+  totalAmount: z.coerce.number().nonnegative().optional(),
   referenceNo: z.string().max(80).optional(),
   notes: z.string().max(500).optional(),
 });
@@ -435,18 +425,6 @@ export class LaboratoryController {
     res.send(buffer);
   }
 
-  @Post('orders/:id/invoice/custom')
-  @RequirePermissions('lab:order_create')
-  async createCustomInvoice(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(createCustomInvoiceSchema)) body: z.infer<typeof createCustomInvoiceSchema>,
-    @CurrentUser() actor: AuthenticatedUser,
-    @Req() req: Request,
-  ) {
-    this.assertLabStaff(actor);
-    return this.labService.createInvoiceWithCustomPrices(id, body, actor.id, req.ip);
-  }
-
   @Post('orders/:id/payment')
   @RequirePermissions('billing:write')
   async recordLabPayment(
@@ -481,7 +459,6 @@ registerOpenApiRoute({ method: 'get', path: '/laboratory/finance/invoices.csv', 
 registerOpenApiRoute({ method: 'patch', path: '/laboratory/orders/:id/cancel', summary: 'Cancel lab order', tags: ['Laboratory'] });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/orders', summary: 'Create lab order', tags: ['Laboratory'], requestSchema: createOrderSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/walk-in-orders', summary: 'Create walk-in lab order with manual customer details', tags: ['Laboratory'], requestSchema: createWalkInOrderSchema });
-registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/invoice/custom', summary: 'Create lab invoice with custom prices', tags: ['Laboratory'], requestSchema: createCustomInvoiceSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/orders/:id/payment', summary: 'Record lab payment against an order invoice', tags: ['Laboratory'], requestSchema: recordLabPaymentSchema });
 registerOpenApiRoute({ method: 'post', path: '/laboratory/samples', summary: 'Collect sample', tags: ['Laboratory'], requestSchema: collectSampleSchema });
 registerOpenApiRoute({ method: 'patch', path: '/laboratory/samples/:id/status', summary: 'Update sample status', tags: ['Laboratory'], requestSchema: sampleStatusSchema });

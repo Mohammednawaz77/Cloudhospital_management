@@ -102,7 +102,7 @@ export function LabReportPrintSheet({ hospital, order }: Props) {
           </div>
           {order.doctor?.staff && (
             <div>
-              <span className="font-semibold">Referring Doctor:</span>{' '}
+              <span className="font-semibold">Referred By:</span>{' '}
               Dr. {order.doctor.staff.firstName} {order.doctor.staff.lastName}
             </div>
           )}

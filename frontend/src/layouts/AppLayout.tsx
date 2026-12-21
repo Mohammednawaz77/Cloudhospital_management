@@ -64,8 +64,7 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
   ],
   LAB_ADMIN: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
-    { label: 'Result Verification', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
-    { label: 'Lab Bills', to: '/lab-bills', icon: FileText, permission: 'billing:write' },
+    { label: 'Lab', to: '/laboratory', icon: FlaskConical, permission: 'lab:catalog_read' },
     { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'Lab Reports', to: '/reports', icon: BarChart3, permission: 'reports:read' },
   ],
@@ -94,7 +93,6 @@ const ROLE_NAV_MENUS: Record<string, NavItem[]> = {
   ],
   SUPER_ADMIN: [
     { label: 'Dashboard', to: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
-    { label: 'Lab Bills', to: '/lab-bills', icon: FileText, permission: 'billing:write' },
     { label: 'Financial Dashboard', to: '/finance', icon: BarChart3, permission: 'billing:read' },
     { label: 'User Management', to: '/users', icon: UserCog, permission: 'users:manage' },
     { label: 'Doctors & Staff', to: '/staff', icon: UserCheck, permission: 'staff:manage' },

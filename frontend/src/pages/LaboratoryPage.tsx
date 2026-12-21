@@ -197,19 +197,13 @@ export function LaboratoryPage() {
   const [orderMode, setOrderMode] = useState<'registered' | 'walkin'>('registered');
   const [walkIn, setWalkIn] = useState({ firstName: '', lastName: '', ageYears: '', gender: 'Male', phone: '', address: '' });
   const [orderPriority, setOrderPriority] = useState('ROUTINE');
-  const [walkInPaymentMode, setWalkInPaymentMode] = useState<'PAY_LATER' | 'CASH' | 'UPI'>('PAY_LATER');
-  const [walkInPaymentAmount, setWalkInPaymentAmount] = useState('');
-  const [walkInPaymentRef, setWalkInPaymentRef] = useState('');
   const [creatingOrder, setCreatingOrder] = useState(false);
+  const [paymentInFlight, setPaymentInFlight] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryMode, setEntryMode] = useState<'enter' | 'verify'>('enter');
   const [entrySnapshot, setEntrySnapshot] = useState('');
   const [showDiscardEntry, setShowDiscardEntry] = useState(false);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
-  const [customInvoiceOrderId, setCustomInvoiceOrderId] = useState<string | null>(null);
-  const [customInvoiceItems, setCustomInvoiceItems] = useState<Array<{ labOrderItemId: string; testName: string; customPrice: number }>>([]);
-  const [customInvoiceDiscount, setCustomInvoiceDiscount] = useState(0);
-  const [customInvoiceTaxPercent, setCustomInvoiceTaxPercent] = useState(0);
   const [worklistSearch, setWorklistSearch] = useState('');
   const [worklistStatus, setWorklistStatus] = useState('');
   const [expandedCatalogParams, setExpandedCatalogParams] = useState<Record<string, boolean>>({});
@@ -251,7 +245,6 @@ export function LaboratoryPage() {
   const [selectedTests, setSelectedTests] = useState<string[]>([]);
   const [testSearch, setTestSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
-  const [walkInTestPrices, setWalkInTestPrices] = useState<Record<string, number>>({});
 
   const [newTest, setNewTest] = useState({ categoryId: '', code: '', name: '', sampleType: 'Blood', price: '', parameters: [newParam()] });
 
@@ -264,11 +257,11 @@ export function LaboratoryPage() {
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<Array<{ id: string; code: string; name: string }>>([]);
   const [paymentMethodId, setPaymentMethodId] = useState('');
-  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentTotalAmount, setPaymentTotalAmount] = useState('');
+  const [paymentPaidAmount, setPaymentPaidAmount] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [recordingPayment, setRecordingPayment] = useState(false);
-  const [paymentOrderTotal, setPaymentOrderTotal] = useState(0);
   const [printReceiptOrderId, setPrintReceiptOrderId] = useState<string | null>(null);
   const [paymentReceipt, setPaymentReceipt] = useState<{ receiptNumber: string; amount: number; methodName: string; referenceNo: string | null; receivedByName: string } | null>(null);
 
@@ -358,12 +351,7 @@ export function LaboratoryPage() {
   }, [activeSection, catalogueLoaded, reportFrom, reportTo, reportsLoadedKey, collectionsFrom, collectionsTo, collectionsLoadedKey, canCollections]);
 
   const selectedTestObjects = useMemo(() => tests.filter((t) => selectedTests.includes(t.id)), [tests, selectedTests]);
-  const totalPrice = useMemo(() => {
-    if (orderMode === 'walkin') {
-      return selectedTestObjects.reduce((s, t) => s + (walkInTestPrices[t.id] ?? Number(t.price || 0)), 0);
-    }
-    return selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0);
-  }, [selectedTestObjects, orderMode, walkInTestPrices]);
+  const totalPrice = useMemo(() => selectedTestObjects.reduce((s, t) => s + Number(t.price || 0), 0), [selectedTestObjects]);
   const filteredTests = useMemo(() => {
     const q = testSearch.trim().toLowerCase();
     const active = tests.filter((t) => t.isActive);
@@ -410,11 +398,7 @@ export function LaboratoryPage() {
       if (orderMode === 'walkin') {
         if (!walkIn.firstName.trim() || !walkIn.lastName.trim()) return setError('Enter walk-in customer first and last name');
         if (!/^[+\d][\d\s-]{4,19}$/.test(walkIn.phone.trim())) return setError('Enter a valid mobile number for the walk-in customer');
-        const amount = walkInPaymentAmount.trim() ? Number(walkInPaymentAmount) : undefined;
-        if (amount !== undefined && (Number.isNaN(amount) || amount <= 0)) return setError('Enter a valid payment amount');
-        if (amount !== undefined && amount > totalPrice) return setError('Payment amount cannot exceed the lab bill amount');
-        const testPrices = selectedTests.map((id) => walkInTestPrices[id] ?? Number(tests.find((t) => t.id === id)?.price || 0));
-        const res = await apiFetch<{ order: SummaryOrder; invoice?: { invoiceNumber: string; status: string }; payment?: { receiptNumber: string } | null }>('/laboratory/walk-in-orders', {
+        const res = await apiFetch<{ order: SummaryOrder }>('/laboratory/walk-in-orders', {
           method: 'POST',
           body: JSON.stringify({
             firstName: walkIn.firstName.trim(),
@@ -425,22 +409,21 @@ export function LaboratoryPage() {
             address: walkIn.address.trim() || undefined,
             priority: orderPriority,
             testIds: selectedTests,
-            testPrices,
-            paymentMethodCode: walkInPaymentMode === 'PAY_LATER' ? null : walkInPaymentMode,
-            paymentAmount: amount,
-            referenceNo: walkInPaymentRef.trim() || undefined,
+            testPrices: [],
+            paymentMethodCode: null,
+            paymentAmount: undefined,
+            referenceNo: undefined,
           }),
         });
-        setMessage(
-          res.payment
-            ? `${res.order.orderNumber} walk-in order created. Receipt ${res.payment.receiptNumber}.`
-            : `${res.order.orderNumber} walk-in order created${res.invoice ? ` • Invoice ${res.invoice.invoiceNumber}` : ''}.`,
-        );
+        setMessage(`${res.order.orderNumber} walk-in order created.`);
         setWalkIn({ firstName: '', lastName: '', ageYears: '', gender: 'Male', phone: '', address: '' });
-        setWalkInPaymentAmount('');
-        setWalkInPaymentRef('');
-        setWalkInPaymentMode('PAY_LATER');
-        setWalkInTestPrices({});
+        setPaymentOrderId(res.order.id);
+        setPaymentTotalAmount('');
+        setPaymentPaidAmount('');
+        setPaymentMethodId('');
+        setPaymentReference('');
+        setPaymentNotes('');
+        setPaymentDialogOpen(true);
       } else {
         if (!patientId) return setError('Select a patient');
         const order = await apiFetch<SummaryOrder>('/laboratory/orders', {
@@ -450,14 +433,16 @@ export function LaboratoryPage() {
         setMessage(`${order.orderNumber} created.`);
         setPatientId('');
         setSelectedDoctorId('');
-        if (canEnter) {
-          setPaymentOrderId(order.id);
-          void openEntry(order.id, 'enter');
-        }
+        setPaymentOrderId(order.id);
+        setPaymentTotalAmount('');
+        setPaymentPaidAmount('');
+        setPaymentMethodId('');
+        setPaymentReference('');
+        setPaymentNotes('');
+        setPaymentDialogOpen(true);
       }
       setSelectedTests([]); setTestSearch('');
       await loadWorklist(true);
-      setActiveSection(canEnter ? 'enter-results' : 'worklist');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create lab order');
     } finally {
@@ -477,17 +462,22 @@ export function LaboratoryPage() {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!paymentOrderId || recordingPayment) return;
+    if (!paymentOrderId || recordingPayment || paymentInFlight) return;
     setError(null);
-    setRecordingPayment(true);
+    setPaymentInFlight(true);
     try {
-      const amount = Number(paymentAmount);
-      if (Number.isNaN(amount) || amount <= 0) return setError('Enter a valid payment amount');
+      const total = Number(paymentTotalAmount);
+      const paid = Number(paymentPaidAmount);
+      if (Number.isNaN(total) || total <= 0) return setError('Enter a valid total bill amount');
+      if (Number.isNaN(paid) || paid < 0) return setError('Enter a valid paid amount');
+      if (paid > total) return setError('Amount paid cannot exceed the total bill amount');
+
       const paymentResult = await apiFetch<{ receiptNumber: string; amount: number; paymentMethod: { name: string }; referenceNo: string | null; receivedBy: { firstName: string; lastName: string } }>(`/laboratory/orders/${paymentOrderId}/payment`, {
         method: 'POST',
         body: JSON.stringify({
           paymentMethodId,
-          amount,
+          amount: paid,
+          totalAmount: total,
           referenceNo: paymentReference.trim() || undefined,
           notes: paymentNotes.trim() || undefined,
         }),
@@ -504,15 +494,18 @@ export function LaboratoryPage() {
       setPrintReceiptOrderId(paymentOrderId);
       setPaymentOrderId(null);
       setPaymentMethodId('');
-      setPaymentAmount('');
+      setPaymentTotalAmount('');
+      setPaymentPaidAmount('');
       setPaymentReference('');
       setPaymentNotes('');
-      setPaymentOrderTotal(0);
       await loadWorklist(true);
+
+      // After payment, open results entry for this order
+      void openEntry(paymentOrderId, 'enter');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payment');
     } finally {
-      setRecordingPayment(false);
+      setPaymentInFlight(false);
     }
   };
 
@@ -778,24 +771,10 @@ export function LaboratoryPage() {
       upsertOrder(d, oldStatus);
       setMessage(mode === 'verify' ? 'Results verified and finalized.' : mode === 'submit' ? 'Results submitted for verification.' : 'Draft saved.');
       if (mode === 'verify') {
-          const total = d.items.reduce((sum, item) => sum + Number(item.price || 0), 0);
-          setPaymentOrderTotal(total);
-          setEntry(null);
-          setSelectedId(null);
-          setEntryOpen(false);
-          setPaymentReceipt(null);
-          loadPaymentMethods();
-          setPaymentDialogOpen(true);
-        } else if (mode === 'submit') {
-          const total = d.items.reduce((sum, item) => sum + Number(item.price || 0), 0);
-          setPaymentOrderTotal(total);
-          setEntry(null);
-          setSelectedId(null);
-          setEntryOpen(false);
-          setPaymentReceipt(null);
-          loadPaymentMethods();
-          setPaymentDialogOpen(true);
-        } else {
+        setEntry(null);
+        setSelectedId(null);
+        setEntryOpen(false);
+      } else {
         setEntry(null);
         setSelectedId(null);
         setEntryOpen(false);
@@ -953,54 +932,6 @@ export function LaboratoryPage() {
     }
   };
 
-  const openCustomInvoiceModal = async (orderId: string) => {
-    setError(null);
-    try {
-      const order = await apiFetch<LabOrder>(`/laboratory/orders/${orderId}`);
-      setCustomInvoiceOrderId(orderId);
-      setCustomInvoiceItems(
-        order.items.map((item) => ({
-          labOrderItemId: item.id,
-          testName: item.labTest.name,
-          customPrice: Number(item.price),
-        })),
-      );
-      setCustomInvoiceDiscount(0);
-      setCustomInvoiceTaxPercent(0);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load order for invoice');
-    }
-  };
-
-  const closeCustomInvoiceModal = () => {
-    setCustomInvoiceOrderId(null);
-    setCustomInvoiceItems([]);
-    setCustomInvoiceDiscount(0);
-    setCustomInvoiceTaxPercent(0);
-    setError(null);
-  };
-
-  const handleCreateCustomInvoice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customInvoiceOrderId) return;
-    setError(null);
-    setMessage(null);
-    try {
-      const items = customInvoiceItems.map((item) => ({
-        labOrderItemId: item.labOrderItemId,
-        customPrice: item.customPrice,
-      }));
-      await apiFetch(`/laboratory/orders/${customInvoiceOrderId}/invoice/custom`, {
-        method: 'POST',
-        body: JSON.stringify({ items, discount: customInvoiceDiscount, taxPercent: customInvoiceTaxPercent }),
-      });
-      setMessage('Custom invoice created successfully.');
-      closeCustomInvoiceModal();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create custom invoice');
-    }
-  };
-
   const loadCollections = async () => {
     if (!canCollections) return;
     setCollectionsLoading(true);
@@ -1065,114 +996,141 @@ export function LaboratoryPage() {
   const renderOrderTable = (list: SummaryOrder[], mode: 'worklist' | 'enter' | 'verify') => (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[840px] text-sm">
+        <table className="w-full text-sm">
           <thead className="bg-gradient-to-r from-slate-50 to-medical-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3 font-semibold">Order</th>
               <th className="px-4 py-3 font-semibold">Patient</th>
               <th className="px-4 py-3 font-semibold">Tests</th>
               <th className="px-4 py-3 font-semibold">Status</th>
-              <th className="px-4 py-3 font-semibold">Ordered</th>
+              <th className="px-4 py-3 font-semibold">Balance</th>
               <th className="px-4 py-3 text-right font-semibold">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {list.map((order) => (
-              <tr key={order.id} className="transition-colors hover:bg-medical-50/50">
-                <td className="px-4 py-3 font-mono text-xs font-bold text-medical-700">{order.orderNumber}</td>
-                <td className="px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-slate-800">{order.patient.firstName} {order.patient.lastName}</span>
-                    {isWalkInPatient(order.patient) && (
-                      <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-600/20">Walk-in</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-500">{order.patient.patientCode}{order.patient.phone ? ` • ${order.patient.phone}` : ''}</div>
-                </td>
-                <td className="max-w-[260px] px-4 py-3 text-xs text-slate-600">
-                  <span title={order.items.map((i) => i.labTest.name).join(', ')}>
-                    {order.items.length} test(s): {order.items.map((i) => i.labTest.name).join(', ')}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${statusPill(order.status)}`}>
-                    {order.status.replaceAll('_', ' ')}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{new Date(order.orderedAt).toLocaleString()}</td>
-                <td className="px-4 py-3">
-                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    {canEnter && mode !== 'verify' && PENDING_STATUSES.includes(order.status) && (
-                      <button
-                        type="button"
-                        onClick={() => openEntry(order.id, 'enter')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-medical-600 to-medical-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
-                      >
-                        <FlaskConical className="h-3.5 w-3.5" /> Enter Results
-                      </button>
-                    )}
-                    {canVerify && order.status === 'PENDING_VERIFICATION' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openEntry(order.id, 'verify')}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
-                        >
-                          <CheckCircle className="h-3.5 w-3.5" /> Review
-                        </button>
-                        {mode === 'verify' && (
+            {list.map((order) => {
+              const isVerified = order.status === 'VERIFIED';
+              const isPendingVerify = order.status === 'PENDING_VERIFICATION';
+              const canEnterResults = PENDING_STATUSES.includes(order.status);
+              const needsPayment = order.status === 'ORDERED';
+              return (
+                <tr key={order.id} className="transition-colors hover:bg-medical-50/50">
+                  <td className="px-4 py-3 font-mono text-xs font-bold text-medical-700">{order.orderNumber}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-slate-800">{order.patient.firstName} {order.patient.lastName}</span>
+                      {isWalkInPatient(order.patient) && (
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-600/20">Walk-in</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500">{order.patient.patientCode}{order.patient.phone ? ` • ${order.patient.phone}` : ''}</div>
+                  </td>
+                  <td className="max-w-[220px] px-4 py-3 text-xs text-slate-600 truncate">
+                    <span title={order.items.map((i) => i.labTest.name).join(', ')}>
+                      {order.items.length} test(s): {order.items.map((i) => i.labTest.name).join(', ')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${statusPill(order.status)}`}>
+                      {order.status.replaceAll('_', ' ')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-500">
+                    ₹{order.items.reduce((s, i) => s + Number(i.labTest ? 0 : 0), 0).toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {isVerified && (
+                        <>
                           <button
                             type="button"
-                            disabled={verifyingId === order.id}
-                            onClick={() => void verifyCard(order.id, 'APPROVED')}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
+                            onClick={() => void handlePrintBill(order.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
                           >
-                            Approve
+                            <FileText className="h-3.5 w-3.5" /> Print Bill
                           </button>
-                        )}
-                      </>
-                    )}
-                    {order.status === 'VERIFIED' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handlePrint(order.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <Printer className="h-3.5 w-3.5" /> Print Report
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePrintBill(order.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-600"
-                        >
-                          <FileText className="h-3.5 w-3.5" /> Print Bill
-                        </button>
-                        <button
-                          type="button"
-                          disabled={downloadingPdfId === order.id}
-                          onClick={() => void downloadPdf(order.id, order.orderNumber)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                        >
-                          <Download className="h-3.5 w-3.5" /> {downloadingPdfId === order.id ? 'PDF…' : 'PDF'}
-                        </button>
-                      </>
-                    )}
-                    {isLabAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => { setPaymentReceipt(null); setPaymentOrderTotal(0); setPaymentOrderId(order.id); loadPaymentMethods(); setPaymentDialogOpen(true); }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                        >
-                          <Banknote className="h-3.5 w-3.5" /> Payment
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
+                          <button
+                            type="button"
+                            onClick={() => void handlePrint(order.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Report
+                          </button>
+                          <button
+                            type="button"
+                            disabled={downloadingPdfId === order.id}
+                            onClick={() => void downloadPdf(order.id, order.orderNumber)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                          >
+                            <Download className="h-3.5 w-3.5" /> {downloadingPdfId === order.id ? 'PDF…' : 'PDF'}
+                          </button>
+                        </>
+                      )}
+                      {!isVerified && (
+                        <>
+                          {needsPayment && canEnter && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentReceipt(null);
+                                setPaymentOrderId(order.id);
+                                setPaymentTotalAmount('');
+                                setPaymentPaidAmount('');
+                                setPaymentMethodId('');
+                                setPaymentReference('');
+                                setPaymentNotes('');
+                                loadPaymentMethods();
+                                setPaymentDialogOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
+                            >
+                              <Banknote className="h-3.5 w-3.5" /> Record Payment
+                            </button>
+                          )}
+                          {canEnterResults && !needsPayment && (
+                            <button
+                              type="button"
+                              onClick={() => openEntry(order.id, 'enter')}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-medical-600 to-medical-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow"
+                            >
+                              <FlaskConical className="h-3.5 w-3.5" /> Enter Results
+                            </button>
+                          )}
+                          {isPendingVerify && canVerify && (
+                            <button
+                              type="button"
+                              onClick={() => openEntry(order.id, 'verify')}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
+                            >
+                              <CheckCircle className="h-3.5 w-3.5" /> Review
+                            </button>
+                          )}
+                          {isLabAdmin && !needsPayment && !canEnterResults && !isPendingVerify && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentReceipt(null);
+                                setPaymentOrderId(order.id);
+                                setPaymentTotalAmount('');
+                                setPaymentPaidAmount('');
+                                setPaymentMethodId('');
+                                setPaymentReference('');
+                                setPaymentNotes('');
+                                loadPaymentMethods();
+                                setPaymentDialogOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                            >
+                              <Banknote className="h-3.5 w-3.5" /> Payment
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
             {list.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
@@ -1193,7 +1151,7 @@ export function LaboratoryPage() {
     { section: 'worklist', label: 'Worklist', icon: FileText, count: orders.length, visible: !isSuperAdmin && showOperationalTabs },
     { section: 'create', label: 'New Order', icon: Plus, visible: !isSuperAdmin && canOrder },
     { section: 'enter-results', label: 'Enter Results', icon: FlaskConical, count: pendingResultsOrders.length, visible: !isSuperAdmin && canEnter },
-    { section: 'verify', label: 'Verify', icon: CheckCircle, count: pendingVerifyOrders.length, visible: !isSuperAdmin && canVerify },
+    { section: 'verify', label: 'Lab', icon: CheckCircle, count: pendingVerifyOrders.length, visible: !isSuperAdmin && canVerify },
     { section: 'reports', label: 'Reports & PDF', icon: FileText, count: completedOrders.length, visible: true },
     { section: 'collections', label: 'Collections', icon: Wallet, visible: canCollections },
     { section: 'catalog', label: 'Test Catalogue', icon: Search, visible: canCatalogue },
@@ -1451,27 +1409,9 @@ export function LaboratoryPage() {
                               <input type="checkbox" checked={selectedTests.includes(t.id)} onChange={() => toggleTest(t.id)} className="h-4 w-4 text-medical-600 border-slate-300 rounded focus:ring-medical-500" />
                               <span className="font-medium text-slate-800">{t.name}</span>
                               <span className="font-mono text-[11px] text-slate-400">({t.code})</span>
-                              {orderMode === 'walkin' ? (
-                                <div className="ml-auto flex items-center gap-2">
-                                  <span className="text-xs text-slate-500">₹</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={walkInTestPrices[t.id] ?? Number(t.price || 0)}
-                                    onChange={(e) => {
-                                      const val = e.target.value === '' ? 0 : Number(e.target.value);
-                                      setWalkInTestPrices((prev) => ({ ...prev, [t.id]: val }));
-                                    }}
-                                    className="w-20 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-medical-500 focus:border-medical-500"
-                                    placeholder="Price"
-                                  />
-                                </div>
-                              ) : (
-                                <span className="ml-auto text-xs font-semibold text-slate-600">
-                                  {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
-                                </span>
-                              )}
+                              <span className="ml-auto text-xs font-semibold text-slate-600">
+                                {Number(t.price) > 0 ? `${currency}${Number(t.price).toFixed(2)}` : 'Not priced'}
+                              </span>
                             </label>
                                 ))}
                               </div>
@@ -1517,64 +1457,6 @@ export function LaboratoryPage() {
                         )}
                       </div>
                     ))}
-                  </div>
-                )}
-                {orderMode === 'walkin' && (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div className="mb-3 flex items-center gap-2">
-                      <Wallet className="h-4 w-4 text-medical-600" />
-                      <span className="text-sm font-semibold text-slate-800">Payment at booking</span>
-                      <span className="text-xs text-slate-500">Creates the lab invoice and collection entry immediately.</span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-                      <div className="flex gap-2 md:col-span-2">
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('PAY_LATER')}
-                          className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'PAY_LATER' ? 'border-medical-600 bg-medical-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          Pay Later
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('CASH')}
-                          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'CASH' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          <Banknote className="h-4 w-4" /> Cash
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWalkInPaymentMode('UPI')}
-                          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${walkInPaymentMode === 'UPI' ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                        >
-                          <CreditCard className="h-4 w-4" /> UPI
-                        </button>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Amount ({currency})</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={walkInPaymentMode === 'PAY_LATER'}
-                          value={walkInPaymentAmount}
-                          onChange={(e) => setWalkInPaymentAmount(e.target.value)}
-                          placeholder={totalPrice > 0 ? totalPrice.toFixed(2) : 'Full bill'}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">UPI Reference</label>
-                        <input
-                          disabled={walkInPaymentMode !== 'UPI'}
-                          value={walkInPaymentRef}
-                          onChange={(e) => setWalkInPaymentRef(e.target.value)}
-                          placeholder="Optional"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
-                        />
-                      </div>
-                    </div>
-                    <p className="mt-2 text-[11px] text-slate-500">Leave amount blank to collect the full bill total of {currency}{totalPrice.toFixed(2)}.</p>
                   </div>
                 )}
                 {selectedTests.length > 0 && (
@@ -2548,110 +2430,74 @@ export function LaboratoryPage() {
         }}
       />
 
-      {customInvoiceOrderId && (
-        <Dialog
-          open={true}
-          onOpenChange={closeCustomInvoiceModal}
-          title="Create Custom Invoice"
-          description="Enter custom prices for each test. The invoice will be created with these prices instead of the catalog prices."
-        >
-          <form onSubmit={handleCreateCustomInvoice} className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-3 max-h-80 overflow-y-auto">
-              {customInvoiceItems.map((item, idx) => (
-                <div key={item.labOrderItemId} className="flex items-center gap-2 px-2 py-2 border-b border-slate-100 last:border-0">
-                  <span className="w-2/5 text-sm font-medium text-slate-700 truncate">{item.testName}</span>
-                  <span className="text-[11px] text-slate-400">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={item.customPrice}
-                    onChange={(e) => {
-                      const val = e.target.value === '' ? 0 : Number(e.target.value);
-                      setCustomInvoiceItems((prev) => prev.map((it, i) => (i === idx ? { ...it, customPrice: val } : it)));
-                    }}
-                    className="w-24 px-2 py-1 rounded border border-slate-300 text-sm text-right focus:ring-violet-500 focus:border-violet-500"
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Discount (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={customInvoiceDiscount}
-                  onChange={(e) => setCustomInvoiceDiscount(e.target.value === '' ? 0 : Number(e.target.value))}
-                  className="w-full px-2 py-1.5 rounded border border-slate-300 text-sm focus:ring-violet-500 focus:border-violet-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tax %</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={customInvoiceTaxPercent}
-                  onChange={(e) => setCustomInvoiceTaxPercent(e.target.value === '' ? 0 : Number(e.target.value))}
-                  className="w-full px-2 py-1.5 rounded border border-slate-300 text-sm focus:ring-violet-500 focus:border-violet-500"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button type="button" onClick={closeCustomInvoiceModal} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Create Invoice</button>
-            </div>
-          </form>
-        </Dialog>
-      )}
-
       {paymentDialogOpen && (
         <Dialog
           open={true}
           onOpenChange={(open) => { if (!open) { setPaymentDialogOpen(false); setPaymentOrderId(null); } }}
-          title="Record Lab Payment"
-          description={`Enter payment details for this lab order. Bill amount: ${currency}${paymentOrderTotal.toFixed(2)}`}
+          title="Lab Payment"
+          description="Enter the bill amount and payment for this lab order."
         >
           <form onSubmit={handleRecordPayment} className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Method *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Mode *</label>
                   <select
                     value={paymentMethodId}
                     onChange={(e) => setPaymentMethodId(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
                   >
-                    <option value="">Select payment method</option>
-                    {paymentMethods.map((m) => (
-                      <option key={m.id} value={m.id}>{m.name} ({m.code})</option>
-                    ))}
+                    <option value="CASH">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="PAY_LATER">Pay Later</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Total Amount (₹) *</label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
-                    value={paymentAmount || paymentOrderTotal.toFixed(2)}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    value={paymentTotalAmount}
+                    onChange={(e) => setPaymentTotalAmount(e.target.value)}
                     placeholder="0.00"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Reference No. (optional)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Amount Paid (₹)</label>
                   <input
-                    value={paymentReference}
-                    onChange={(e) => setPaymentReference(e.target.value)}
-                    placeholder="UPI ref / cheque no."
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paymentPaidAmount}
+                    onChange={(e) => setPaymentPaidAmount(e.target.value)}
+                    placeholder="0.00"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Balance (₹)</label>
+                  <div className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-right">
+                    {(() => {
+                      const total = Number(paymentTotalAmount);
+                      const paid = Number(paymentPaidAmount);
+                      if (Number.isNaN(total) || total <= 0) return '—';
+                      if (Number.isNaN(paid)) return `₹${total.toFixed(2)}`;
+                      const balance = total - paid;
+                      return balance < 0 ? 'Paid exceeds total' : `₹${balance.toFixed(2)}`;
+                    })()}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Reference No. (optional)</label>
+                <input
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  placeholder="UPI ref / cheque no."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-medical-500 focus:outline-none focus:ring-2 focus:ring-medical-500/30"
+                />
               </div>
               <div className="mt-3">
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Notes (optional)</label>
@@ -2665,11 +2511,11 @@ export function LaboratoryPage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button type="button" onClick={() => { setPaymentDialogOpen(false); setPaymentOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60" disabled={recordingPayment}>
+              <button type="button" onClick={() => { setPaymentDialogOpen(false); setPaymentOrderId(null); }} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60" disabled={paymentInFlight}>
                 Cancel
               </button>
-              <button type="submit" disabled={recordingPayment || !paymentMethodId || !paymentAmount} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60">
-                {recordingPayment ? 'Recording…' : 'Record Payment'}
+              <button type="submit" disabled={paymentInFlight || !paymentMethodId || !paymentTotalAmount || (Number(paymentPaidAmount) > Number(paymentTotalAmount))} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-60">
+                {paymentInFlight ? 'Recording…' : 'Record Payment'}
               </button>
             </div>
           </form>

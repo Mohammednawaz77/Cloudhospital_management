@@ -1027,7 +1027,7 @@ export class LaboratoryService {
 
   async recordLabPayment(
     orderId: string,
-    input: { paymentMethodId: string; amount: number; referenceNo?: string; notes?: string },
+    input: { paymentMethodId: string; amount: number; totalAmount?: number; referenceNo?: string; notes?: string },
     actorId: string,
     ipAddress?: string,
   ) {
@@ -1045,6 +1045,9 @@ export class LaboratoryService {
     const amountPaise = this.toPaise(input.amount);
     if (amountPaise <= 0) throw new BadRequestException('Payment amount must be positive');
 
+    // The user-typed total becomes the bill amount
+    const totalPaise = input.totalAmount !== undefined ? this.toPaise(input.totalAmount) : null;
+
     // Find an invoice already linked to this order's items (via InvoiceItem.referenceId)
     const orderItemIds = order.items.map((i) => i.id);
     let invoice = await this.prisma.invoice.findFirst({
@@ -1056,10 +1059,10 @@ export class LaboratoryService {
       orderBy: { issuedAt: 'desc' },
     });
 
-    const subtotalPaise = order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
-
     if (!invoice) {
-      if (amountPaise > subtotalPaise) {
+      // No existing bill for this order — create one with the user-typed total
+      const billTotalPaise = totalPaise ?? order.items.reduce((s, i) => s + this.toPaise(Number(i.price)), 0);
+      if (amountPaise > billTotalPaise) {
         throw new BadRequestException('Payment cannot exceed the lab bill amount');
       }
       invoice = await this.prisma.invoice.create({
@@ -1068,10 +1071,10 @@ export class LaboratoryService {
           patientId: order.patientId,
           encounterId: order.encounterId,
           invoiceType: 'LAB',
-          subtotal: this.fromPaise(subtotalPaise),
+          subtotal: this.fromPaise(billTotalPaise),
           discount: 0,
           taxAmount: 0,
-          totalAmount: this.fromPaise(subtotalPaise),
+          totalAmount: this.fromPaise(billTotalPaise),
           paidAmount: 0,
           status: 'ISSUED',
           issuedById: actorId,
@@ -1081,8 +1084,8 @@ export class LaboratoryService {
               itemType: 'LAB',
               referenceId: i.id,
               quantity: 1,
-              unitPrice: this.fromPaise(this.toPaise(Number(i.price))),
-              lineTotal: this.fromPaise(this.toPaise(Number(i.price))),
+              unitPrice: this.fromPaise(billTotalPaise / order.items.length || 0),
+              lineTotal: this.fromPaise(billTotalPaise / order.items.length || 0),
             })),
           },
         },
@@ -1091,6 +1094,14 @@ export class LaboratoryService {
     } else {
       const total = Number(invoice.totalAmount);
       const alreadyPaid = Number(invoice.paidAmount);
+      // If a totalAmount was provided and the invoice was just created with catalog prices,
+      // update the invoice total to the user-typed amount
+      if (totalPaise !== null && totalPaise !== this.toPaise(total)) {
+        await this.prisma.invoice.update({
+          where: { id: invoice.id },
+          data: { totalAmount: this.fromPaise(totalPaise), subtotal: this.fromPaise(totalPaise) },
+        });
+      }
       if (amountPaise > this.toPaise(total - alreadyPaid)) {
         throw new BadRequestException('Payment cannot exceed the outstanding invoice amount');
       }
@@ -1110,12 +1121,15 @@ export class LaboratoryService {
         include: { paymentMethod: true },
       });
 
-      const newPaid = Number(invoice.paidAmount) + amountPaise;
+      const refreshedInvoice = await tx.invoice.findUnique({
+        where: { id: invoice.id },
+      });
+      const newPaid = Number(refreshedInvoice!.paidAmount) + amountPaise;
       await tx.invoice.update({
         where: { id: invoice.id },
         data: {
           paidAmount: this.fromPaise(newPaid),
-          status: newPaid >= Number(invoice.totalAmount) ? 'PAID' : 'PARTIAL',
+          status: newPaid >= Number(refreshedInvoice!.totalAmount) ? 'PAID' : 'PARTIAL',
           version: { increment: 1 },
         },
       });
