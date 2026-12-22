@@ -3,7 +3,8 @@ import { FlaskConical, Plus, Trash2, Search, ChevronDown, ChevronUp, FileText, C
 import { apiFetch, apiUrl } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { LabReportPrintSheet, LabPrintOrder } from '../components/LabReportPrintSheet';
-import { LabBillPrintSheet, LabBillOrder } from '../components/LabBillPrintSheet';
+import { LabBillOrder } from '../components/LabBillPrintSheet';
+import { HospitalSettings } from '../types/auth';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/ui/Dialog';
 import { Autocomplete } from '../components/Autocomplete';
 
@@ -250,7 +251,6 @@ export function LaboratoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [printOrder, setPrintOrder] = useState<LabPrintOrder | null>(null);
-  const [printBillOrder, setPrintBillOrder] = useState<LabBillOrder | null>(null);
 
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
@@ -874,7 +874,124 @@ export function LaboratoryPage() {
     setError(null);
     try {
       const d = await apiFetch<LabOrder>(`/laboratory/orders/${id}`);
-      setPrintBillOrder(d as unknown as LabBillOrder);
+      const hospital = JSON.parse(localStorage.getItem('hospital') || '{}') as HospitalSettings;
+      const order = d as unknown as LabBillOrder;
+
+      const invoiceTotal = order.invoice ? Number(order.invoice.totalAmount || 0) : 0;
+      const subtotal = order.items.reduce((s, i) => s + Number(i.price || 0), 0);
+      const paid = order.invoice ? Number(order.invoice.paidAmount || 0) : 0;
+      const total = invoiceTotal > 0 ? invoiceTotal : subtotal;
+      const outstanding = Math.max(0, total - paid);
+      const orderedDate = new Date(order.orderedAt || Date.now());
+      const patientFullName = `${order.patient?.firstName || ''} ${order.patient?.lastName || ''}`.trim() || 'Patient';
+      const patientCode = order.patient?.patientCode || '—';
+      const addressParts = [
+        hospital.addressLine1,
+        hospital.addressLine2,
+        hospital.city,
+        hospital.state,
+        hospital.postalCode,
+      ].filter(Boolean);
+
+      const rows = order.items.map((item) => `
+        <tr>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">
+            <div style="font-weight:600;">${item.labTest?.name || 'Test'}</div>
+            <div style="font-size:11px;color:#64748b;">${item.labTest?.code || ''}${item.labTest?.sampleType ? ` · ${item.labTest.sampleType}` : ''}</div>
+          </td>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">₹${Number(item.price || 0).toFixed(2)}</td>
+        </tr>
+      `).join('');
+
+      const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <title>Lab Bill - ${order.orderNumber}</title>
+        <style>
+          body { font-family: system-ui, -apple-system, sans-serif; font-size: 11pt; color: #0f172a; line-height: 1.4; margin: 0; padding: 16px; }
+          .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+          .hospital-info { flex: 1; }
+          .hospital-name { font-size: 16pt; font-weight: 800; text-transform: uppercase; letter-spacing: -0.5px; margin: 0 0 4px 0; }
+          .hospital-addr { font-size: 10pt; color: #475569; margin: 2px 0; }
+          .bill-title { text-align: right; }
+          .bill-label { font-size: 10pt; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; border: 1px solid #0f172a; padding: 2px 8px; display: inline-block; }
+          .bill-date { font-size: 9.5pt; color: #64748b; margin-top: 4px; }
+          .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; border-bottom: 1px solid #94a3b8; padding-bottom: 8px; margin-bottom: 12px; }
+          .info-row { display: flex; justify-content: space-between; }
+          .info-label { font-weight: 600; color: #0f172a; }
+          .info-value { color: #334155; }
+          table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+          th { background: #f1f5f9; border-bottom: 2px solid #94a3b8; text-align: left; padding: 8px; font-size: 10.5pt; font-weight: 600; }
+          td { padding: 8px; border-bottom: 1px solid #e2e8f0; font-size: 10.5pt; }
+          .total-row { font-weight: 700; background: #f8fafc; border-top: 2px solid #94a3b8; }
+          .paid-row { color: #059669; font-weight: 600; }
+          .outstanding-row { color: #b45309; font-weight: 700; }
+          .footer { margin-top: 16px; border-top: 1px solid #94a3b8; padding-top: 8px; font-size: 9pt; color: #64748b; }
+          .footer-note { text-align: center; margin-bottom: 12px; }
+          .sign-off { display: flex; justify-content: flex-end; gap: 48px; margin-top: 16px; }
+          .sign-line { border-bottom: 1px solid #0f172a; width: 120px; text-align: center; font-size: 9pt; font-weight: 600; color: #0f172a; }
+          @media print { body { padding: 0; } .no-print { display: none !important; } }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div class="hospital-info">
+            ${hospital.logoUrl ? `<img src="${hospital.logoUrl}" alt="logo" style="width:64px;height:64px;object-fit:contain;" />` : ''}
+            <div style="margin-left:12px;">
+              <div class="hospital-name">${hospital.hospitalName || 'Hospital'}</div>
+              ${addressParts.length > 0 ? `<div class="hospital-addr">${addressParts.join(', ')}</div>` : ''}
+              <div class="hospital-addr">${hospital.phone ? `Phone: ${hospital.phone}` : ''}</div>
+            </div>
+          </div>
+          <div class="bill-title">
+            <div class="bill-label">LABORATORY BILL</div>
+            <div class="bill-date">Date: ${orderedDate.toLocaleDateString()}</div>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-row"><span class="info-label">Patient Name:</span><span class="info-value">${patientFullName}</span></div>
+          <div class="info-row"><span class="info-label">Patient ID:</span><span class="info-value">${patientCode}</span></div>
+          <div class="info-row"><span class="info-label">Order No:</span><span class="info-value">${order.orderNumber}</span></div>
+          <div class="info-row"><span class="info-label">Status:</span><span class="info-value">${order.status.replaceAll('_', ' ')}</span></div>
+          ${order.invoice ? `<div class="info-row"><span class="info-label">Bill No:</span><span class="info-value">${order.invoice.invoiceNumber}</span></div>` : ''}
+          ${order.doctor?.staff ? `<div class="info-row"><span class="info-label">Referring Doctor:</span><span class="info-value">Dr. ${order.doctor.staff.firstName} ${order.doctor.staff.lastName}</span></div>` : ''}
+        </div>
+
+        <table>
+          <thead>
+            <tr><th style="padding:8px;border-bottom:2px solid #94a3b8;text-align:left;">Test</th><th style="padding:8px;border-bottom:2px solid #94a3b8;text-align:right;">Price</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+          <tfoot>
+            <tr class="total-row"><td style="padding:8px;">Total</td><td style="padding:8px;text-align:right;">₹${total.toFixed(2)}</td></tr>
+            ${paid > 0 ? `<tr class="paid-row"><td style="padding:8px;">Paid</td><td style="padding:8px;text-align:right;">−₹${paid.toFixed(2)}</td></tr>` : ''}
+            ${outstanding > 0 ? `<tr class="outstanding-row"><td style="padding:8px;">Outstanding</td><td style="padding:8px;text-align:right;">₹${outstanding.toFixed(2)}</td></tr>` : ''}
+          </tfoot>
+        </table>
+
+        ${order.items.length > 0 ? `<div class="footer-note">Thank you for choosing ${hospital.hospitalName || 'Hospital'}. This bill is for laboratory services rendered.</div>` : ''}
+
+        <div class="sign-off">
+          <div class="sign-line">Date</div>
+          <div class="sign-line">Authorised Signatory</div>
+        </div>
+
+        <button onclick="window.print();window.close();" style="margin-top:16px;padding:8px 16px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">Print Bill</button>
+        <script>window.onload = () => { window.print(); setTimeout(() => window.close(), 500); };</script>
+      </body>
+      </html>
+      `;
+
+      const printWin = window.open('', '_blank', 'width=800,height=900');
+      if (printWin) {
+        printWin.document.write(html);
+        printWin.document.close();
+      } else {
+        setError('Popup blocked. Please allow popups for this site.');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load bill');
     }
@@ -2523,17 +2640,6 @@ export function LaboratoryPage() {
       )}
 
       {printOrder && <LabReportPrintSheet hospital={hospital} order={printOrder} />}
-
-      {printBillOrder && (
-        <Dialog
-          open={true}
-          onOpenChange={(open) => { if (!open) setPrintBillOrder(null); }}
-          title="Laboratory Bill"
-          description={`Bill for ${printBillOrder.orderNumber}`}
-        >
-          <LabBillPrintSheet hospital={hospital} order={printBillOrder} />
-        </Dialog>
-      )}
     </>
   );
 }
