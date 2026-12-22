@@ -478,9 +478,11 @@ export function LaboratoryPage() {
       setPaymentReceipt({
         receiptNumber: paymentResult.receiptNumber,
         amount: paymentResult.amount,
-        methodName: paymentResult.paymentMethod.name,
+        methodName: paymentResult.paymentMethod?.name || 'Cash',
         referenceNo: paymentResult.referenceNo,
-        receivedByName: `${paymentResult.receivedBy.firstName} ${paymentResult.receivedBy.lastName}`,
+        receivedByName: paymentResult.receivedBy
+          ? `${paymentResult.receivedBy.firstName || ''} ${paymentResult.receivedBy.lastName || ''}`.trim()
+          : 'Lab Staff',
       });
       setPaymentDialogOpen(false);
       setPrintReceiptOrderId(paymentOrderId);
@@ -1431,7 +1433,7 @@ export function LaboratoryPage() {
                 {selectedTests.length > 0 && (
                   <div className="flex items-center justify-between rounded-2xl bg-gradient-to-r from-medical-600 to-medical-500 p-4 text-white shadow-sm">
                     <span className="text-sm font-medium">{selectedTests.length} test(s) selected</span>
-                    <span className="text-lg font-bold">Total: {currency}{totalPrice.toFixed(2)}</span>
+                    <span className="text-sm text-slate-200">Amount entered at payment</span>
                   </div>
                 )}
                 <div className="flex justify-end">
