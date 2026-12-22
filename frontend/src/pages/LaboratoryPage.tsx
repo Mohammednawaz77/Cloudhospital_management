@@ -477,7 +477,7 @@ export function LaboratoryPage() {
       setMessage('Payment recorded.');
       setPaymentReceipt({
         receiptNumber: paymentResult.receiptNumber,
-        amount: paymentResult.amount,
+        amount: Number(paymentResult.amount || 0),
         methodName: paymentResult.paymentMethod?.name || 'Cash',
         referenceNo: paymentResult.referenceNo,
         receivedByName: paymentResult.receivedBy
@@ -2489,7 +2489,7 @@ export function LaboratoryPage() {
             <div className="space-y-3 text-sm">
               <div className="flex justify-between border-b border-slate-100 pb-2">
                 <span className="text-slate-500">Amount</span>
-                <span className="font-semibold">₹{paymentReceipt.amount.toFixed(2)}</span>
+                <span className="font-semibold">₹{Number(paymentReceipt.amount || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between border-b border-slate-100 pb-2">
                 <span className="text-slate-500">Method</span>
