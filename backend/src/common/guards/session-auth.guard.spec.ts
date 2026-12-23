@@ -66,7 +66,7 @@ describe('SessionAuthGuard Phase 3 policy', () => {
       absoluteExpiresAt: new Date(now.getTime() + 10 * 3600e3),
     });
     const { context, prisma } = fakeContext(session);
-    const guard = new SessionAuthGuard(prisma, fakeConfig());
+    const guard = new SessionAuthGuard(prisma, fakeConfig({ SESSION_IDLE_MINUTES: '30' }));
     await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
   });
 

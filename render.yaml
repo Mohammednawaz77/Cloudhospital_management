@@ -16,3 +16,7 @@ services:
         sync: false
       - key: CORS_ORIGIN
         sync: false
+      - key: SESSION_TTL_HOURS
+        value: "48"
+      - key: SESSION_IDLE_MINUTES
+        value: "2880"

@@ -82,7 +82,7 @@ CORS_ORIGIN=https://your-domain
 DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/cloudhospital?schema=public
 SESSION_SECRET=<64+ random bytes>
 SESSION_COOKIE_NAME=ch_sid
-SESSION_TTL_HOURS=12
+SESSION_TTL_HOURS=48
 COOKIE_SECURE=true
 VITE_API_URL=/api/v1
 ```

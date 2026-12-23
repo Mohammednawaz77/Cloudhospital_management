@@ -172,7 +172,7 @@ export class AuthService {
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const ttlHours = rememberMe
       ? Number(this.config.get<string>('REMEMBER_TTL_HOURS', '720'))
-      : Number(this.config.get<string>('SESSION_TTL_HOURS', '12'));
+      : Number(this.config.get<string>('SESSION_TTL_HOURS', '48'));
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000);
 

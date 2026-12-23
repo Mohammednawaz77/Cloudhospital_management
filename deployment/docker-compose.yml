@@ -33,7 +33,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-cloudhospital}:${POSTGRES_PASSWORD:-cloudhospital_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-cloudhospital}?schema=public
       SESSION_SECRET: ${SESSION_SECRET}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-ch_sid}
-      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-48}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
     ports:

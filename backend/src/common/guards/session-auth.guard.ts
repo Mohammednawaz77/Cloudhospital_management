@@ -12,7 +12,7 @@ import { AuthenticatedUser } from '../decorators/current-user.decorator';
 /**
  * Phase 3 session policy (in addition to the existing opaque-token checks):
  *  - Absolute cap: `absoluteExpiresAt` fixed at login (never extended).
- *  - Idle timeout: no activity for SESSION_IDLE_MINUTES (default 30m for
+ *  - Idle timeout: no activity for SESSION_IDLE_MINUTES (default 48h for
  *    normal sessions; 7 days for long-lived remember-me sessions, whose
  *    login span exceeds 48h) → session rejected.
  *  - Touch: `lastSeenAt` updated at most once per 60s (throttled write).
@@ -115,7 +115,7 @@ export class SessionAuthGuard implements CanActivate {
     const isLongLived = spanMs > 48 * 60 * 60 * 1000;
     const idleMinutes = isLongLived
       ? 7 * 24 * 60
-      : Number(this.config.get<string>('SESSION_IDLE_MINUTES', '30'));
+      : Number(this.config.get<string>('SESSION_IDLE_MINUTES', '2880'));
     const lastActivityMs =
       (session.lastSeenAt ?? session.createdAt)?.getTime() ?? now.getTime();
     if (now.getTime() - lastActivityMs > idleMinutes * 60 * 1000) {
