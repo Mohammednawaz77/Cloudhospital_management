@@ -56,6 +56,7 @@ export function UsersPage() {
     tempPassword: string;
     mustChangePassword: boolean;
     expiresAt: string;
+    copied?: boolean;
   } | null>(null);
   const [activityModal, setActivityModal] = useState<{
     username: string;
@@ -255,28 +256,42 @@ export function UsersPage() {
       )}
 
       {resetBanner && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm space-y-1.5">
-          <div className="flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm space-y-2">
+          <div className="flex items-center justify-between gap-3">
             <span className="font-semibold">
-              One-Time Password Reset Token Issued for @{resetBanner.username}
+              Temporary password issued for @{resetBanner.username}
             </span>
             <button
               onClick={() => setResetBanner(null)}
               className="text-amber-700 hover:text-amber-900"
+              title="Dismiss"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
           <p className="text-xs text-amber-800">
-            Share this single-use token securely with the employee (expires{' '}
-            {new Date(resetBanner.expiresAt).toLocaleString()}). Active sessions were revoked.
+            Share this securely. The user must change it at next sign-in, and all
+            active sessions were revoked.
           </p>
-          <div className="font-mono text-xs bg-white px-3 py-2 rounded border border-amber-200 break-all">
+          <div className="flex items-center gap-2">
+            <div className="font-mono text-sm bg-white px-3 py-2 rounded border border-amber-200 break-all flex-1">
               {resetBanner.tempPassword}
             </div>
-            <p className="text-[11px] text-amber-700 mt-1">
-              Temporary password. The user must change it on next login (forced).
-            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(resetBanner.tempPassword);
+                  setResetBanner((prev) => (prev ? { ...prev, copied: true } : prev));
+                } catch {
+                  /* clipboard unavailable */
+                }
+              }}
+              className="shrink-0 px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              {resetBanner.copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
         </div>
       )}
 

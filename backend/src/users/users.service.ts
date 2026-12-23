@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { assertPasswordPolicy } from '../auth/password-policy';
@@ -320,7 +320,32 @@ export class UsersService {
     return { id: userId, removed: true };
   }
 
-  async issuePasswordResetToken(
+  private generateTemporaryPassword(username: string): string {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '!@#$%^&*';
+    const pool = upper + lower + digits + symbols;
+    const pick = (source: string) => source[randomBytes(1)[0] % source.length];
+
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const candidate =
+        pick(upper) +
+        pick(lower) +
+        pick(digits) +
+        pick(symbols) +
+        Array.from({ length: 12 }, () => pick(pool)).join('');
+      try {
+        assertPasswordPolicy(candidate, username);
+        return candidate;
+      } catch {
+        // Regenerate if the random value trips a policy rule (e.g. contains the username).
+      }
+    }
+    throw new Error('Unable to generate a compliant temporary password');
+  }
+
+  async resetPasswordWithTemporaryPassword(
     userId: string,
     actorId: string,
     ipAddress?: string,
@@ -330,39 +355,43 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const rawToken = randomBytes(32).toString('hex');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const tempPassword = this.generateTemporaryPassword(user.username);
+    const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+    const now = new Date();
 
-    // Invalidate any previous unused tokens for this user
-    await this.prisma.passwordResetToken.updateMany({
-      where: { userId, usedAt: null },
-      data: { usedAt: new Date() },
-    });
-
-    await this.prisma.passwordResetToken.create({
-      data: {
-        userId,
-        tokenHash,
-        expiresAt,
-        createdById: actorId,
-      },
-    });
+    // Set a one-time temporary password, force a change on next sign-in, and
+    // revoke existing sessions so a leaked credential cannot be reused.
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      }),
+      this.prisma.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
 
     await this.audit.log({
       userId: actorId,
       action: 'USER_PASSWORD_RESET_ISSUED',
       entityType: 'user',
       entityId: userId,
-      metadata: { expiresAt: expiresAt.toISOString(), temporaryPassword: false },
+      metadata: { temporaryPassword: true },
       ipAddress,
     });
 
     return {
       userId,
       username: user.username,
-      token: rawToken,
-      expiresAt,
+      tempPassword,
+      mustChangePassword: true,
+      expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
     };
   }
 

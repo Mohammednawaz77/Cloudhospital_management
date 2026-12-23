@@ -249,16 +249,13 @@ async function main() {
   for (const u of testUsers) {
     const user = await prisma.user.upsert({
       where: { username: u.username },
+      // Existing accounts keep their own password and lockout state. The dev
+      // password is only applied when the account is first created, so a
+      // redeploy/restart never wipes a user's real credentials.
       update: {
         fullName: u.fullName,
         email: u.email,
         isActive: true,
-        // Fresh start on every redeploy: reset to the dev password, clear any
-        // lockout / failed attempts, and force a password rotation on next login.
-        passwordHash,
-        mustChangePassword: true,
-        failedLoginAttempts: 0,
-        lockedUntil: null,
       },
       create: {
         username: u.username,
@@ -266,7 +263,7 @@ async function main() {
         email: u.email,
         passwordHash,
         isActive: true,
-        // Phase 3: seeded dev credentials must be rotated on first login.
+        // Phase 3: newly seeded dev credentials must be rotated on first login.
         mustChangePassword: true,
         failedLoginAttempts: 0,
         lockedUntil: null,

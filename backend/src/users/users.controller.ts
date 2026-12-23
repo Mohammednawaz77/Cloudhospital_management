@@ -122,7 +122,7 @@ export class UsersController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.usersService.issuePasswordResetToken(id, actor.id, req.ip);
+    return this.usersService.resetPasswordWithTemporaryPassword(id, actor.id, req.ip);
   }
 
   @Post(':id/force-password-change')
@@ -165,7 +165,7 @@ registerOpenApiRoute({ method: 'post', path: '/users', summary: 'Create user', t
 registerOpenApiRoute({ method: 'patch', path: '/users/:id/status', summary: 'Activate/deactivate user', tags: ['Users'], requestSchema: updateStatusSchema });
 registerOpenApiRoute({ method: 'patch', path: '/users/:id', summary: 'Update user details', tags: ['Users'], requestSchema: updateUserSchema });
 registerOpenApiRoute({ method: 'delete', path: '/users/:id', summary: 'Soft-delete user', tags: ['Users'] });
-registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue password reset token (returns raw token for delivery)', tags: ['Users'] });
+registerOpenApiRoute({ method: 'post', path: '/users/:id/reset-password', summary: 'Issue a temporary password (forces change on next login, revokes sessions)', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/force-password-change', summary: 'Force user to change password on next login (does not change current password)', tags: ['Users'] });
 registerOpenApiRoute({ method: 'get', path: '/users/:id/sessions', summary: 'List user sessions', tags: ['Users'] });
 registerOpenApiRoute({ method: 'post', path: '/users/:id/revoke-sessions', summary: 'Revoke all user sessions', tags: ['Users'] });
